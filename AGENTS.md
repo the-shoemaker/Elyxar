@@ -20,7 +20,8 @@ scripts/build.sh --run    # ... and launches it
   - `Elyxar --lookup "Title" "Artist" [duration] [album]`
   - `Elyxar --parse file.lrc`
   - `Elyxar --settings <pane>` opens Settings on a pane.
-  - `ELYXAR_DUMP_SETTINGS=/path.png` renders the Settings window to a file.
+  - `ELYXAR_DUMP_SETTINGS=/path.png` renders the Settings window to a file. The sidebar comes out blank
+    because its glass and scroll view do not render into captures. That is expected, not a bug.
   - `ELYXAR_SNAPSHOT_DIR=... [ELYXAR_SNAPSHOT_STYLE=readme]` renders screenshots with the fictional
     demo song.
 - After a change, build, relaunch and look at the result (snapshots or the dump aids) before calling
