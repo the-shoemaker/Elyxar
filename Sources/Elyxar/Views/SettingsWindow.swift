@@ -73,7 +73,7 @@ struct SettingsView: View {
             .id(pane)
             .navigationTitle(pane.title)
         }
-        .frame(width: Self.size.width, height: Self.size.height)
+        .frame(maxWidth: .infinity, maxHeight: .infinity) // the window sets the size (fixed); a fixed frame here would sit below the toolbar and spill out
     }
 }
 

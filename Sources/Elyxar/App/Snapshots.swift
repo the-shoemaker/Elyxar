@@ -113,7 +113,7 @@ enum Snapshots {
                 }
                 panel.orderOut(nil)
                 // Settings window content too.
-                let settingsHost = NSHostingView(rootView: SettingsView())
+                let settingsHost = NSHostingView(rootView: SettingsView().frame(width: SettingsView.size.width, height: SettingsView.size.height))
                 let settingsWindow = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size), styleMask: [.borderless], backing: .buffered, defer: false)
                 settingsWindow.appearance = NSAppearance(named: .darkAqua)
                 settingsWindow.contentView = settingsHost
