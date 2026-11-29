@@ -289,17 +289,18 @@ struct KaraokeLyricsView: View {
                         // right where it is; the new line grows in from the middle once the move has settled.
                         // Works both ways: stepping back (↑) runs the same motion in reverse.
                         .transition(.asymmetric(
-                            insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: anchor))
-                                .animation(.spring(response: 0.45, dampingFraction: 0.9).delay(0.42)),
-                            removal: .opacity.combined(with: .scale(scale: 0.88, anchor: anchor))
-                                .animation(.easeOut(duration: 0.22))))
+                            insertion: .opacity.combined(with: .scale(scale: 0.97, anchor: anchor))
+                                .animation(.easeOut(duration: 0.5).delay(0.55)),
+                            removal: .opacity.combined(with: .scale(scale: 0.96, anchor: anchor))
+                                .animation(.easeOut(duration: 0.14))))
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.horizontal, layout.horizontalPadding)
             .padding(.top, layout.topInset)
             .padding(.bottom, layout.bottomInset)
-            .animation(.easeInOut(duration: 0.5), value: first)
+            // The move starts just after the old line is gone, and settles with a long, soft ease-out.
+            .animation(.timingCurve(0.35, 0, 0.1, 1, duration: 0.65).delay(0.08), value: first)
         }
     }
 
