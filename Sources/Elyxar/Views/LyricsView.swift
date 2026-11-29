@@ -275,21 +275,28 @@ struct KaraokeLyricsView: View {
             VStack(spacing: gap) {
                 ForEach(shown, id: \.self) { index in
                     let onTop = index == first
+                    // Shrink / grow around the text itself (its edge facing the other line, its own side).
+                    let lead = settings.alignment == .leading && !lyrics.hasDuet
+                    let anchor: UnitPoint = onTop ? (lead ? .bottomLeading : .bottom) : (lead ? .topLeading : .top)
                     rowView(rows[index], index: index, active: active)
                         .frame(maxWidth: .infinity)
                         // Top place grows upwards from the middle, bottom place downwards: wrapping never shifts the other line.
                         .frame(height: place, alignment: onTop ? .bottom : .top)
-                        // Only the next line moves (up). The finished line just fades out where it is,
-                        // and the new line fades in below once the move has settled.
-                        .transition(.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.45).delay(0.5)),
-                                                removal: .opacity.animation(.easeOut(duration: 0.3))))
+                        // Only the continuing line moves. The finished line fades out quickly and shrinks a little,
+                        // right where it is; the new line grows in from the middle once the move has settled.
+                        // Works both ways: stepping back (↑) runs the same motion in reverse.
+                        .transition(.asymmetric(
+                            insertion: .opacity.combined(with: .scale(scale: 0.86, anchor: anchor))
+                                .animation(.spring(response: 0.45, dampingFraction: 0.9).delay(0.42)),
+                            removal: .opacity.combined(with: .scale(scale: 0.88, anchor: anchor))
+                                .animation(.easeOut(duration: 0.22))))
                 }
                 if shown.count < 2 { Color.clear.frame(height: place) }
             }
             .padding(.horizontal, layout.horizontalPadding)
             .padding(.top, layout.topInset)
             .padding(.bottom, layout.bottomInset)
-            .animation(.easeInOut(duration: 0.55), value: first)
+            .animation(.easeInOut(duration: 0.5), value: first)
         }
     }
 
@@ -349,15 +356,11 @@ struct LyricLineView: View {
     }
 
     var body: some View {
-        Group {
-            if isActive && wordMode && line.hasWords {
-                // Only the line being sung animates; one Text, so it wraps exactly like the static lines.
-                TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !model.isPlaying || !windowState.isVisible)) { context in
-                    content(time: model.lyricsTime(at: context.date))
-                }
-            } else {
-                content(time: nil)
-            }
+        // Always the same view structure (the timeline just pauses when the line isn't being sung):
+        // a line that becomes active keeps its identity, so it can move smoothly instead of being swapped.
+        let sweeping = isActive && wordMode && line.hasWords
+        TimelineView(.animation(minimumInterval: 1.0 / 60, paused: !sweeping || !model.isPlaying || !windowState.isVisible)) { context in
+            content(time: sweeping ? model.lyricsTime(at: context.date) : nil)
         }
         .padding(alignment == .trailing ? .leading : .trailing, alignment == .center ? 0 : duetInset)
         .frame(maxWidth: .infinity, alignment: frameAlignment)
@@ -367,26 +370,25 @@ struct LyricLineView: View {
     @ViewBuilder
     private func content(time: Double?) -> some View {
         VStack(alignment: alignment, spacing: fontSize * 0.16) {
-            Group {
-                if let time { Text(Self.sung(line.words, time: time)) } else { Text(line.text).foregroundStyle(.white) }
-            }
+            Text(time.map { Self.sung(line.words, time: $0) } ?? Self.plain(line.text, opacity: 1))
             .font(.system(size: fontSize, weight: .bold))
             .multilineTextAlignment(textAlignment)
             .lineSpacing(fontSize * 0.06)
             .fixedSize(horizontal: false, vertical: true)
             if let background = line.background {
-                Group {
-                    if let time, !line.backgroundWords.isEmpty {
-                        Text(Self.sung(line.backgroundWords, time: time, dim: 0.25, lit: 0.85))
-                    } else {
-                        Text(background).foregroundStyle(.white.opacity(0.75))
-                    }
-                }
+                Text(time.flatMap { line.backgroundWords.isEmpty ? nil : Self.sung(line.backgroundWords, time: $0, dim: 0.25, lit: 0.85) }
+                     ?? Self.plain(background, opacity: 0.75))
                 .font(.system(size: fontSize * 0.6, weight: .semibold))
                 .multilineTextAlignment(textAlignment)
                 .fixedSize(horizontal: false, vertical: true)
             }
         }
+    }
+
+    static func plain(_ text: String, opacity: Double) -> AttributedString {
+        var result = AttributedString(text)
+        result.foregroundColor = Color.white.opacity(opacity)
+        return result
     }
 
     /// Soft sweep through each syllable: every character fades in over a short,
