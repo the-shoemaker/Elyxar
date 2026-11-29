@@ -272,7 +272,9 @@ struct KaraokeLyricsView: View {
         GeometryReader { geo in
             let usable = max(geo.size.height - layout.topInset - layout.bottomInset, 1)
             let place = (usable - gap) / 2
-            VStack(spacing: gap) {
+            // Absolute places (no stack layout): a line moving between them travels in one straight glide,
+            // and lines fading in or out never push anything around.
+            ZStack(alignment: .top) {
                 ForEach(shown, id: \.self) { index in
                     let onTop = index == first
                     // Shrink / grow around the text itself (its edge facing the other line, its own side).
@@ -282,6 +284,7 @@ struct KaraokeLyricsView: View {
                         .frame(maxWidth: .infinity)
                         // Top place grows upwards from the middle, bottom place downwards: wrapping never shifts the other line.
                         .frame(height: place, alignment: onTop ? .bottom : .top)
+                        .offset(y: onTop ? 0 : place + gap)
                         // Only the continuing line moves. The finished line fades out quickly and shrinks a little,
                         // right where it is; the new line grows in from the middle once the move has settled.
                         // Works both ways: stepping back (↑) runs the same motion in reverse.
@@ -291,8 +294,8 @@ struct KaraokeLyricsView: View {
                             removal: .opacity.combined(with: .scale(scale: 0.88, anchor: anchor))
                                 .animation(.easeOut(duration: 0.22))))
                 }
-                if shown.count < 2 { Color.clear.frame(height: place) }
             }
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             .padding(.horizontal, layout.horizontalPadding)
             .padding(.top, layout.topInset)
             .padding(.bottom, layout.bottomInset)
