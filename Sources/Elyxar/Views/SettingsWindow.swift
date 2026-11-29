@@ -44,253 +44,131 @@ final class SettingsNavigation: ObservableObject {
     }
 }
 
-/// Settings window: an AppKit split view with a classic full-height sidebar (solid sidebar material and a
-/// hairline divider, not the floating glass panel), a unified toolbar and the pane's title over the content.
+/// Settings window, built like Dynamite's: a SwiftUI split view hosted straight in the window, real sidebar
+/// lists over one sidebar material, the system scroll edge, and the pane title in the toolbar.
 @MainActor
-final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
+final class SettingsWindowController: NSWindowController {
     static let size = CGSize(width: 760, height: 580)
-    static let minSize = CGSize(width: 660, height: 440)
-    static let maxSize = CGSize(width: 1100, height: 1000)
-    private var titleWatch: Any?
-    private let split = SettingsSplitViewController()
-    private static let separatorID = NSToolbarItem.Identifier("ElyxarSettings.separator")
-    private static let titleID = NSToolbarItem.Identifier("ElyxarSettings.title")
-    /// The pane title, drawn as a toolbar item right after the sidebar (the window's own title would sit by the
-    /// window buttons, since the sidebar here is a plain split item and not the floating glass one).
-    private let titleLabel: NSTextField = {
-        let label = NSTextField(labelWithString: "")
-        label.font = .systemFont(ofSize: 15, weight: .bold)
-        label.textColor = .labelColor
-        label.lineBreakMode = .byTruncatingTail
-        return label
-    }()
+    static let minSize = CGSize(width: 680, height: 440)
+    static let maxSize = CGSize(width: 1200, height: CGFloat.greatestFiniteMagnitude)
 
     init() {
-        let split = self.split
-        let sidebarHost = NSHostingController(rootView: SettingsSidebar())
-        sidebarHost.sizingOptions = []
-        let sidebar = NSSplitViewItem(viewController: SidebarMaterialController(content: sidebarHost))
-        sidebar.canCollapse = true
-        sidebar.allowsFullHeightLayout = true   // the sidebar runs up behind the toolbar, no band over it
-        sidebar.titlebarSeparatorStyle = .none  // the toolbar's hairline only spans the pane
-        sidebar.holdingPriority = .init(260)
-        sidebar.minimumThickness = 210
-        sidebar.maximumThickness = 210
-        let detailHost = NSHostingController(rootView: SettingsDetail())
-        detailHost.sizingOptions = []
-        split.addSplitViewItem(sidebar)
-        let detail = NSSplitViewItem(viewController: detailHost)
-        detail.titlebarSeparatorStyle = .line
-        split.addSplitViewItem(detail)
-
-        let window = NSWindow(contentViewController: split)
-        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
-        window.contentMinSize = Self.minSize
-        window.contentMaxSize = Self.maxSize
-        window.collectionBehavior.insert(.fullScreenNone)
-        window.toolbarStyle = .unified
-        window.titleVisibility = .hidden
-        window.titlebarSeparatorStyle = .line
+        let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
+                              styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
+                              backing: .buffered, defer: false)
+        window.title = "Elyxar Settings"
+        window.titleVisibility = .visible
+        window.titlebarAppearsTransparent = false
+        window.isOpaque = true
+        window.backgroundColor = .windowBackgroundColor
+        window.toolbar = nil // SwiftUI's split view brings its own
         window.isReleasedWhenClosed = false
         window.level = .floating // stays above a lyrics window that is kept on top
+        window.collectionBehavior.insert(.fullScreenNone)
+        window.contentMinSize = Self.minSize
+        window.contentMaxSize = Self.maxSize
+        let host = NSHostingView(rootView: SettingsView())
+        host.sizingOptions = [.minSize, .maxSize]
+        window.contentView = host
         super.init(window: window)
-
-        let toolbar = NSToolbar(identifier: "ElyxarSettings")
-        toolbar.delegate = self
-        toolbar.displayMode = .iconOnly
-        toolbar.allowsUserCustomization = false
-        window.toolbar = toolbar
-
-        // Opens at the size it was left at (within the limits), centred the first time.
-        window.setContentSize(Self.size)
         if !window.setFrameUsingName("ElyxarSettings") { window.center() }
         window.setFrameAutosaveName("ElyxarSettings")
-
-        let nav = SettingsNavigation.shared
-        window.title = nav.pane.title
-        titleWatch = nav.$pane.sink { [weak window, titleLabel] pane in
-            window?.title = pane.title
-            titleLabel.stringValue = pane.title
-        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
-
-    // The tracking separator follows the sidebar's divider, so the title sits over the pane.
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        [.flexibleSpace, .toggleSidebar, Self.separatorID, Self.titleID, .flexibleSpace]
-    }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
-        switch id {
-        case Self.separatorID:
-            return NSTrackingSeparatorToolbarItem(identifier: id, splitView: split.splitView, dividerIndex: 0)
-        case Self.titleID:
-            let item = NSToolbarItem(itemIdentifier: id)
-            // Inset from the divider like the system's own titles, lined up with the cards below.
-            let container = NSStackView(views: [titleLabel])
-            container.edgeInsets = NSEdgeInsets(top: 0, left: 15.5, bottom: 0, right: 0)
-            item.view = container
-            item.isBordered = false
-            item.label = ""
-            return item
-        default:
-            return nil
-        }
-    }
 }
 
-/// Collapses and expands the sidebar with a soft animation. While the sidebar opens, its part of the toolbar
-/// is briefly too narrow for the sidebar button, and AppKit would flash the overflow chevron; the button is
-/// hidden for those moments (a hidden item never overflows) and comes back when the sidebar is open.
-private final class SettingsSplitViewController: NSSplitViewController {
-    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
-        item.action == #selector(toggleSidebar(_:)) ? true : super.validateUserInterfaceItem(item)
-    }
-
-    override func toggleSidebar(_ sender: Any?) {
-        guard let sidebar = splitViewItems.first else { return }
-        let expanding = sidebar.isCollapsed
-        guard #available(macOS 15, *),
-              let button = view.window?.toolbar?.items.first(where: { $0.itemIdentifier == .toggleSidebar }) else {
-            NSAnimationContext.runAnimationGroup { context in
-                context.duration = 0
-                context.allowsImplicitAnimation = false
-                sidebar.isCollapsed.toggle()
-            }
-            return
-        }
-        if expanding { button.isHidden = true }
-        NSAnimationContext.runAnimationGroup({ context in
-            context.duration = 0.3
-            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
-            context.allowsImplicitAnimation = true
-            sidebar.animator().isCollapsed = !expanding
-        }, completionHandler: {
-            button.isHidden = false
-        })
-    }
-}
-
-/// Classic sidebar background: the system sidebar material, full height, dimming with the window.
-private final class SidebarMaterialController: NSViewController {
-    private let content: NSViewController
-    init(content: NSViewController) {
-        self.content = content
-        super.init(nibName: nil, bundle: nil)
-    }
-    required init?(coder: NSCoder) { fatalError() }
-
-    override func loadView() {
-        let material = NSVisualEffectView()
-        material.material = .sidebar
-        material.blendingMode = .behindWindow
-        material.state = .followsWindowActiveState
-        addChild(content)
-        content.view.translatesAutoresizingMaskIntoConstraints = false
-        material.addSubview(content.view)
-        NSLayoutConstraint.activate([
-            content.view.leadingAnchor.constraint(equalTo: material.leadingAnchor),
-            content.view.trailingAnchor.constraint(equalTo: material.trailingAnchor),
-            content.view.topAnchor.constraint(equalTo: material.topAnchor),
-            content.view.bottomAnchor.constraint(equalTo: material.bottomAnchor),
-        ])
-        view = material
-    }
-}
-
-/// The sidebar: items start right under the toolbar and scroll (with the usual rubber band); About sits at the bottom.
-private struct SettingsSidebar: View {
-    @ObservedObject private var nav = SettingsNavigation.shared
-
-    var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 2) {
-                ForEach(SettingsPane.main) { SidebarRow(pane: $0, selected: nav.pane == $0) { nav.pane = $0 } }
-            }
-            .padding(.horizontal, 10)
-            .padding(.top, 6)
-            .padding(.bottom, 10)
-        }
-        .scrollBounceBehavior(.always)
-        .scrollIndicators(.never)
-        // Rows fade out softly as they scroll up under the window buttons, like a system sidebar.
-        .mask {
-            // Measured from the window's top edge: hidden behind the toolbar (52 pt), soft fade just below it.
-            VStack(spacing: 0) {
-                Color.clear.frame(height: 38)
-                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
-                Color.black
-            }
-            .ignoresSafeArea()
-        }
-        .safeAreaInset(edge: .bottom, spacing: 0) {
-            SidebarRow(pane: .about, selected: nav.pane == .about) { nav.pane = $0 }
-                .padding(.horizontal, 10)
-                .padding(.top, 4)
-                .padding(.bottom, 12)
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
-    }
-}
-
-private struct SidebarRow: View {
-    let pane: SettingsPane
-    let selected: Bool
-    let select: (SettingsPane) -> Void
-    @State private var hovering = false
-
-    var body: some View {
-        Button { select(pane) } label: {
-            HStack(spacing: 10) {
-                Image(systemName: pane.symbol)
-                    .font(.system(size: 17, weight: .regular))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(Color.accentColor)
-                    .frame(width: 26)
-                Text(pane.title)
-                    .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
-                    .foregroundStyle(.primary)
-                Spacer(minLength: 0)
-            }
-            .padding(.horizontal, 8)
-            .frame(height: 36)
-            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
-                .fill(Color.primary.opacity(selected ? 0.1 : hovering ? 0.05 : 0)))
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .onHover { hovering = $0 }
-    }
-}
-
-private struct SettingsDetail: View {
-    @ObservedObject private var nav = SettingsNavigation.shared
-
-    var body: some View {
-        Group {
-            switch nav.pane {
-            case .general: GeneralPane()
-            case .appearance: AppearancePane()
-            case .shortcuts: ShortcutsPane()
-            case .covers: CoversPane()
-            case .permissions: PermissionsPane()
-            case .about: AboutPane()
-            }
-        }
-        .id(nav.pane)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-    }
-}
-
-/// Both columns side by side, for snapshots.
 struct SettingsView: View {
     static let size = SettingsWindowController.size
+    @ObservedObject private var nav = SettingsNavigation.shared
+    @State private var columns: NavigationSplitViewVisibility = .all
+
+    private var selection: Binding<SettingsPane?> {
+        Binding(get: { nav.pane }, set: { if let new = $0 { nav.pane = new } })
+    }
+
     var body: some View {
-        HStack(spacing: 0) {
-            SettingsSidebar().frame(width: 210)
-            Divider()
-            SettingsDetail()
+        NavigationSplitView(columnVisibility: $columns) {
+            VStack(spacing: 0) {
+                List(selection: selection) {
+                    ForEach(SettingsPane.main) { Label($0.title, systemImage: $0.symbol).tag($0) }
+                }
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                List(selection: selection) {
+                    Label(SettingsPane.about.title, systemImage: SettingsPane.about.symbol).tag(SettingsPane.about)
+                }
+                .listStyle(.sidebar)
+                .scrollContentBackground(.hidden)
+                .scrollDisabled(true)
+                .frame(height: 42)
+            }
+            .background { SettingsSidebarMaterial().ignoresSafeArea() }
+            .navigationSplitViewColumnWidth(min: 200, ideal: 200, max: 200)
+        } detail: {
+            Group {
+                switch nav.pane {
+                case .general: GeneralPane()
+                case .appearance: AppearancePane()
+                case .shortcuts: ShortcutsPane()
+                case .covers: CoversPane()
+                case .permissions: PermissionsPane()
+                case .about: AboutPane()
+                }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(Color(nsColor: .windowBackgroundColor))
+            .navigationTitle(nav.pane.title)
+            .toolbarBackground(.visible, for: .windowToolbar)
+        }
+        .navigationSplitViewStyle(.balanced)
+        .frame(minWidth: SettingsWindowController.minSize.width, maxWidth: SettingsWindowController.maxSize.width,
+               minHeight: SettingsWindowController.minSize.height)
+        .animation(nil, value: nav.pane)
+    }
+}
+
+/// One AppKit material behind both sidebar lists (separate list backgrounds would leave a seam).
+private struct SettingsSidebarMaterial: NSViewRepresentable {
+    func makeNSView(context: Context) -> NSVisualEffectView {
+        let view = StableSidebarMaterialView()
+        view.material = .sidebar
+        view.blendingMode = .behindWindow
+        view.state = .followsWindowActiveState
+        return view
+    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {
+        (view as? StableSidebarMaterialView)?.preserveSidebar()
+    }
+}
+
+/// Keeps the sidebar's toggle and animation native, but never collapses it just because the window got narrower.
+private final class StableSidebarMaterialView: NSVisualEffectView {
+    private weak var splitController: NSSplitViewController?
+
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        DispatchQueue.main.async { [weak self] in self?.preserveSidebar() }
+    }
+
+    func preserveSidebar() {
+        if let splitController { configure(splitController); return }
+        guard let root = window?.contentView else { return }
+        func find(in view: NSView) -> NSSplitViewController? {
+            if let split = view as? NSSplitView, let owner = split.delegate as? NSSplitViewController { return owner }
+            for child in view.subviews { if let found = find(in: child) { return found } }
+            return nil
+        }
+        if let owner = find(in: root) { configure(owner) }
+    }
+
+    private func configure(_ controller: NSSplitViewController) {
+        splitController = controller
+        for item in controller.splitViewItems where item.behavior == .sidebar {
+            item.minimumThickness = 200
+            item.maximumThickness = 200
+            item.canCollapseFromWindowResize = false
+            item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
         }
     }
 }
@@ -309,6 +187,7 @@ private struct SettingsPage<Content: View>: View {
                 .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.always) // rubber band like every native page, even when it all fits
+        .nativeScrollEdge()
     }
 }
 
@@ -749,6 +628,17 @@ private struct AboutPane: View {
                     Link("GitHub", destination: repo)
                 }
             }
+        }
+    }
+}
+
+private extension View {
+    /// The system's own soft edge where content scrolls under the toolbar (macOS 26 and later).
+    @ViewBuilder func nativeScrollEdge() -> some View {
+        if #available(macOS 26, *) {
+            self.scrollEdgeEffectStyle(.soft, for: .top)
+        } else {
+            self
         }
     }
 }

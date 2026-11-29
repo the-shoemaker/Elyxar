@@ -61,7 +61,10 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Write copy that is short and plain. Avoid dashes in UI text.
 - The lyrics window is dark and translucent with its own controls (`Views/Controls.swift`).
 - The Settings window (`Views/SettingsWindow.swift`) is native:
-  - An AppKit `NSSplitViewController` with a sidebar and a unified toolbar.
+  - A SwiftUI `NavigationSplitView` hosted directly in an `NSWindow` (built like Dynamite's settings).
+  - The sidebar uses real `.sidebar` lists over one sidebar material, with About in its own list at the bottom.
+  - Scrolling uses the system's soft scroll edge, and the pane title sits in the toolbar.
+  - Don't hand-draw sidebar rows, masks or fades. Keep it native.
   - Each pane is made of `SettingsCard`s holding `SettingsRow`s, with standard controls.
   - New settings go into a fitting pane there.
 - The options popover (`Views/OptionsPanel.swift`) holds only quick controls. Keep it short, because
