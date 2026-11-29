@@ -1,0 +1,5 @@
+// Signing for iPhone builds. Your team lives in Signing.local.xcconfig (not committed):
+//   DEVELOPMENT_TEAM = ABCDE12345
+//   ELYXAR_BUNDLE_ID = com.you.Elyxar   (optional; must be unique to your team)
+ELYXAR_BUNDLE_ID = app.elyxar.Elyxar
+#include? "Signing.local.xcconfig"

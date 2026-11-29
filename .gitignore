@@ -1,0 +1,31 @@
+# Build output (normally in ~/Library/Caches/Elyxar-build, never here)
+.build/
+.swiftpm/
+*.xcodeproj/
+xcuserdata/
+DerivedData/
+build/
+dist/
+*.app
+*.zip
+*.dmg
+
+# macOS
+.DS_Store
+
+# Design source files (may carry personal metadata)
+*.af
+*.afdesign
+
+# Never commit secrets
+*.p12
+*.p8
+*.cer
+*.mobileprovision
+.env
+*.private
+sparkle_private_key*
+
+# iPhone project: generated, and your signing team stays local
+archive/iOS/Elyxar.xcodeproj/
+archive/iOS/Signing.local.xcconfig

@@ -1,0 +1,113 @@
+#!/bin/zsh
+# Builds Elyxar.app. All intermediate build products live OUTSIDE the project
+# (in ~/Library/Caches/Elyxar-build) so the repo folder never grows.
+#
+#   scripts/build.sh            release build -> ~/Applications/Elyxar.app
+#   scripts/build.sh --run      build and launch
+#   scripts/build.sh --clean    remove the build cache
+set -euo pipefail
+
+ROOT="${0:A:h:h}"
+CACHE="$HOME/Library/Caches/Elyxar-build"
+APP_DIR="${ELYXAR_INSTALL_DIR:-$HOME/Applications}"
+APP="$APP_DIR/Elyxar.app"
+
+if [[ "${1:-}" == "--clean" ]]; then
+  rm -rf "$CACHE"
+  echo "Removed $CACHE"
+  exit 0
+fi
+
+# Never leave SwiftPM folders inside the project (e.g. from IDE builds).
+rm -rf "$ROOT/.build" "$ROOT/.swiftpm"
+
+# SwiftUI macros need full Xcode (Command Line Tools lack the plugin).
+if [[ -z "${DEVELOPER_DIR:-}" ]]; then
+  XCODE="$(mdfind "kMDItemCFBundleIdentifier == 'com.apple.dt.Xcode'" 2>/dev/null | head -1)"
+  [[ -z "$XCODE" && -d /Applications/Xcode.app ]] && XCODE=/Applications/Xcode.app
+  [[ -n "$XCODE" ]] && export DEVELOPER_DIR="$XCODE/Contents/Developer"
+fi
+
+# Keep the cache bounded: start fresh if it ever grows past 1 GB.
+if [[ -d "$CACHE" ]] && (( $(du -sk "$CACHE" | cut -f1) > 1048576 )); then rm -rf "$CACHE"; fi
+
+mkdir -p "$CACHE" "$APP_DIR"
+cd "$ROOT"
+
+echo "› Compiling app"
+LOG="$CACHE/build.log"
+if ! swift build -c release --scratch-path "$CACHE/spm" > "$LOG" 2>&1; then
+  grep -E "error:" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' | sort -u | head -30
+  echo "✗ Build failed (full log: $LOG)"
+  exit 1
+fi
+BIN="$CACHE/spm/release/Elyxar"
+[[ -x "$BIN" ]] || { echo "Build failed"; exit 1; }
+
+echo "› Compiling Now Playing bridge"
+swiftc -O -emit-library -module-name ElyxarBridge \
+  -target arm64-apple-macosx14.2 \
+  "$ROOT/Bridge/NowPlayingBridge.swift" -o "$CACHE/libElyxarBridge.dylib"
+
+echo "› Assembling bundle"
+STAGE="$CACHE/stage/Elyxar.app"
+rm -rf "$CACHE/stage"
+mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
+cp "$BIN" "$STAGE/Contents/MacOS/Elyxar"
+strip -x "$STAGE/Contents/MacOS/Elyxar" 2>/dev/null || true
+cp "$ROOT/Resources/Info.plist" "$STAGE/Contents/Info.plist"
+cp "$ROOT/Bridge/bridge.pl" "$STAGE/Contents/Resources/bridge.pl"
+cp "$CACHE/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
+if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then cp "$ROOT/Resources/AppIcon.icns" "$STAGE/Contents/Resources/"; fi
+
+# Sparkle (updates). Elyxar isn't sandboxed, so Sparkle's XPC services aren't needed.
+mkdir -p "$STAGE/Contents/Frameworks"
+ditto "$CACHE/spm/release/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
+rm -rf "$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$STAGE/Contents/Frameworks/Sparkle.framework/XPCServices"
+
+# Version, update feed and update key go into Info.plist at build time.
+source "$ROOT/release.config"
+PLIST="$STAGE/Contents/Info.plist"
+PB=/usr/libexec/PlistBuddy
+[[ -n "${ELYXAR_VERSION:-}" ]] && $PB -c "Set :CFBundleShortVersionString $ELYXAR_VERSION" "$PLIST"
+[[ -n "${ELYXAR_BUILD:-}" ]] && $PB -c "Set :CFBundleVersion $ELYXAR_BUILD" "$PLIST"
+if [[ "$GITHUB_REPO" != OWNER/* ]]; then
+  $PB -c "Add :SUFeedURL string https://github.com/$GITHUB_REPO/releases/latest/download/appcast.xml" "$PLIST"
+fi
+if [[ -s "$ROOT/Resources/SparklePublicKey.txt" ]]; then
+  $PB -c "Add :SUPublicEDKey string $(tr -d '[:space:]' < "$ROOT/Resources/SparklePublicKey.txt")" "$PLIST"
+fi
+
+# Ad-hoc signature (use a real identity via ELYXAR_SIGN_IDENTITY for distribution).
+# A stable identity matters: macOS ties privacy permissions to the signature,
+# so ad-hoc builds lose them on every rebuild. Prefer a real certificate.
+IDENTITY="${ELYXAR_SIGN_IDENTITY:-}"
+if [[ -z "$IDENTITY" ]]; then
+  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | grep -E 'Developer ID Application|Apple Development' | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+fi
+IDENTITY="${IDENTITY:--}"
+echo "› Signing"
+SIGN=(codesign --force --sign "$IDENTITY" --options runtime)
+# Developer ID builds get a secure timestamp (needed for notarization).
+[[ "$IDENTITY" == Developer\ ID* ]] && SIGN+=(--timestamp)
+SPARKLE="$STAGE/Contents/Frameworks/Sparkle.framework"
+"${SIGN[@]}" "$SPARKLE/Versions/B/Autoupdate"
+"${SIGN[@]}" "$SPARKLE/Versions/B/Updater.app"
+"${SIGN[@]}" "$SPARKLE"
+"${SIGN[@]}" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
+"${SIGN[@]}" --entitlements "$ROOT/Resources/Elyxar.entitlements" "$STAGE"
+
+if [[ -n "${ELYXAR_NO_INSTALL:-}" ]]; then
+  # Release builds: leave the signed bundle in the stage folder for scripts/release.sh.
+  echo "✓ $STAGE"
+  exit 0
+fi
+
+# Swap into place atomically-ish.
+pkill -x Elyxar 2>/dev/null && sleep 0.3 || true
+rm -rf "$APP"
+mv "$STAGE" "$APP"
+rm -rf "$CACHE/stage"
+echo "✓ $APP ($(du -sh "$APP" | cut -f1))"
+
+if [[ "${1:-}" == "--run" ]]; then open "$APP"; fi
