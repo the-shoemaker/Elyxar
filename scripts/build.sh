@@ -81,7 +81,10 @@ source "$ROOT/release.config"
 PLIST="$STAGE/Contents/Info.plist"
 PB=/usr/libexec/PlistBuddy
 [[ -n "${ELYXAR_VERSION:-}" ]] && $PB -c "Set :CFBundleShortVersionString $ELYXAR_VERSION" "$PLIST"
-[[ -n "${ELYXAR_BUILD:-}" ]] && $PB -c "Set :CFBundleVersion $ELYXAR_BUILD" "$PLIST"
+# The build number is the commit count, like releases. A build from source is then never "older"
+# than the release it was made from, so Sparkle only offers releases with newer commits.
+BUILD_NUMBER="${ELYXAR_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
+$PB -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
 if [[ "$GITHUB_REPO" != OWNER/* ]]; then
   $PB -c "Add :SUFeedURL string https://github.com/$GITHUB_REPO/releases/latest/download/appcast.xml" "$PLIST"
 fi

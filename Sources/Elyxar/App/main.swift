@@ -6,6 +6,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var shared: AppDelegate?
     private var windowController: WindowController?
     private var settingsWindow: NSWindow?
+    private var settingsController: SettingsWindowController?
 
     override init() {
         super.init()
@@ -101,29 +102,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showSettings(_ pane: SettingsPane? = nil) {
-        if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane") }
+        if let pane { SettingsNavigation.shared.pane = pane }
         if settingsWindow == nil {
-            // Fixed size, sidebar, unified toolbar: a regular macOS settings window.
-            let hosting = NSHostingController(rootView: SettingsView())
-            hosting.sizingOptions = []
-            hosting.sceneBridgingOptions = [.title, .toolbars]
-            let window = NSWindow(contentViewController: hosting)
-            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
-            window.title = "Settings"
-            window.toolbar = NSToolbar(identifier: "ElyxarSettings")
-            window.toolbarStyle = .unified
-            window.titlebarSeparatorStyle = .none
-            window.isReleasedWhenClosed = false
-            window.setContentSize(SettingsView.size)
-            window.level = .floating // stays above a lyrics window that is kept on top
-            window.setFrameAutosaveName("ElyxarSettings")
-            if !window.setFrameUsingName("ElyxarSettings") { window.center() }
-            window.setContentSize(SettingsView.size)
-            settingsWindow = window
+            let controller = SettingsWindowController()
+            settingsController = controller
+            settingsWindow = controller.window
         }
         Permissions.shared.refresh()
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
+        // Developer aid: ELYXAR_DUMP_SETTINGS=/path.png renders the window (chrome included) to a file.
+        if let path = ProcessInfo.processInfo.environment["ELYXAR_DUMP_SETTINGS"], let frame = settingsWindow?.contentView?.superview {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
+                if let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
+                    frame.cacheDisplay(in: frame.bounds, to: rep)
+                    try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
+                }
+            }
+        }
     }
 
     @objc private func openSettings() { showSettings() }

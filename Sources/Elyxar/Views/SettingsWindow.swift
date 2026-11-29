@@ -32,48 +32,142 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
-/// Settings: a fixed-size window with a sidebar, like the system's own.
-struct SettingsView: View {
+/// Which pane is showing (shared by the sidebar, the detail and the window title).
+@MainActor
+final class SettingsNavigation: ObservableObject {
+    static let shared = SettingsNavigation()
+    @Published var pane: SettingsPane {
+        didSet { UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane") }
+    }
+    private init() {
+        pane = SettingsPane(rawValue: UserDefaults.standard.string(forKey: "settingsPane") ?? "") ?? .general
+    }
+}
+
+/// Settings window: an AppKit split view with a real sidebar (glass, toolbar, title like the system's own).
+@MainActor
+final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     static let size = CGSize(width: 760, height: 580)
+    private var titleWatch: Any?
 
-    @AppStorage("settingsPane") private var pane: SettingsPane = .general
+    init() {
+        let split = NSSplitViewController()
+        let sidebarHost = NSHostingController(rootView: SettingsSidebar())
+        sidebarHost.sizingOptions = []
+        let sidebar = NSSplitViewItem(sidebarWithViewController: sidebarHost)
+        sidebar.minimumThickness = 210
+        sidebar.maximumThickness = 210
+        let detailHost = NSHostingController(rootView: SettingsDetail())
+        detailHost.sizingOptions = []
+        split.addSplitViewItem(sidebar)
+        split.addSplitViewItem(NSSplitViewItem(viewController: detailHost))
 
-    private var selection: Binding<SettingsPane?> {
-        Binding(get: { pane }, set: { if let new = $0 { pane = new } })
+        let window = NSWindow(contentViewController: split)
+        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.toolbarStyle = .unified
+        window.titlebarSeparatorStyle = .automatic
+        window.isReleasedWhenClosed = false
+        window.level = .floating // stays above a lyrics window that is kept on top
+        super.init(window: window)
+
+        let toolbar = NSToolbar(identifier: "ElyxarSettings")
+        toolbar.delegate = self
+        toolbar.displayMode = .iconOnly
+        toolbar.allowsUserCustomization = false
+        window.toolbar = toolbar
+
+        window.setContentSize(Self.size)
+        window.setFrameAutosaveName("ElyxarSettings")
+        if !window.setFrameUsingName("ElyxarSettings") { window.center() }
+        window.setContentSize(Self.size)
+
+        let nav = SettingsNavigation.shared
+        window.title = nav.pane.title
+        titleWatch = nav.$pane.sink { [weak window] pane in window?.title = pane.title }
     }
 
+    required init?(coder: NSCoder) { fatalError() }
+
+    // The tracking separator lines the toolbar up with the sidebar, so the title sits over the pane.
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.toggleSidebar, .sidebarTrackingSeparator] }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.toggleSidebar, .sidebarTrackingSeparator] }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
+}
+
+/// The sidebar: items start right under the toolbar, About sits at the bottom.
+private struct SettingsSidebar: View {
+    @ObservedObject private var nav = SettingsNavigation.shared
+
     var body: some View {
-        NavigationSplitView {
-            List(selection: selection) {
-                ForEach(SettingsPane.main) { item in
-                    Label(item.title, systemImage: item.symbol).tag(item)
-                }
-            }
-            .listStyle(.sidebar)
-            .safeAreaInset(edge: .bottom) {
-                List(selection: selection) {
-                    Label(SettingsPane.about.title, systemImage: SettingsPane.about.symbol).tag(SettingsPane.about)
-                }
-                .listStyle(.sidebar)
-                .scrollDisabled(true)
-                .frame(height: 44)
-            }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 200, max: 200)
-        } detail: {
-            Group {
-                switch pane {
-                case .general: GeneralPane()
-                case .appearance: AppearancePane()
-                case .shortcuts: ShortcutsPane()
-                case .covers: CoversPane()
-                case .permissions: PermissionsPane()
-                case .about: AboutPane()
-                }
-            }
-            .id(pane)
-            .navigationTitle(pane.title)
+        VStack(alignment: .leading, spacing: 2) {
+            ForEach(SettingsPane.main) { SidebarRow(pane: $0, selected: nav.pane == $0) { nav.pane = $0 } }
+            Spacer(minLength: 0)
+            SidebarRow(pane: .about, selected: nav.pane == .about) { nav.pane = $0 }
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity) // the window sets the size (fixed); a fixed frame here would sit below the toolbar and spill out
+        .padding(.horizontal, 10)
+        .padding(.top, 6)
+        .padding(.bottom, 12)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+    }
+}
+
+private struct SidebarRow: View {
+    let pane: SettingsPane
+    let selected: Bool
+    let select: (SettingsPane) -> Void
+    @State private var hovering = false
+
+    var body: some View {
+        Button { select(pane) } label: {
+            HStack(spacing: 9) {
+                Image(systemName: pane.symbol)
+                    .font(.system(size: 14))
+                    .foregroundStyle(Color.accentColor)
+                    .frame(width: 22)
+                Text(pane.title)
+                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .foregroundStyle(.primary)
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal, 8)
+            .frame(height: 32)
+            .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .fill(Color.primary.opacity(selected ? 0.1 : hovering ? 0.05 : 0)))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .onHover { hovering = $0 }
+    }
+}
+
+private struct SettingsDetail: View {
+    @ObservedObject private var nav = SettingsNavigation.shared
+
+    var body: some View {
+        Group {
+            switch nav.pane {
+            case .general: GeneralPane()
+            case .appearance: AppearancePane()
+            case .shortcuts: ShortcutsPane()
+            case .covers: CoversPane()
+            case .permissions: PermissionsPane()
+            case .about: AboutPane()
+            }
+        }
+        .id(nav.pane)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+    }
+}
+
+/// Both columns side by side, for snapshots.
+struct SettingsView: View {
+    static let size = SettingsWindowController.size
+    var body: some View {
+        HStack(spacing: 0) {
+            SettingsSidebar().frame(width: 210)
+            Divider()
+            SettingsDetail()
+        }
     }
 }
 

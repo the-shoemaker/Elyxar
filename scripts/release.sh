@@ -3,8 +3,9 @@
 #   GitHub release with Elyxar-<version>.zip + appcast.xml (Sparkle updates)
 #   and an updated Homebrew cask in your tap.
 #
-#   scripts/release.sh 0.2.0            full release
-#   scripts/release.sh 0.2.0 --dry-run  build, notarize and stage only (nothing is published)
+#   scripts/release.sh              full release of the version in Resources/Info.plist
+#   scripts/release.sh --dry-run    build, notarize and stage only (nothing is published)
+#   scripts/release.sh 1.2.0        same, but checks that Info.plist says 1.2.0
 #
 # One-time setup on the release Mac (see RELEASING.md):
 #   - "Developer ID Application" certificate in the login keychain
@@ -13,9 +14,13 @@
 #   - gh (GitHub CLI) logged in; release.config filled in
 set -euo pipefail
 
-VERSION="${1:?usage: scripts/release.sh <version> [--dry-run]}"
-DRY_RUN="${2:-}"
 ROOT="${0:A:h:h}"
+# The version comes from Resources/Info.plist (bumped in the commit that changes the app).
+# An explicit version must match it, so a release never ships a different number than the code says.
+PLIST_VERSION="$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")"
+if [[ "${1:-}" == "--dry-run" || -z "${1:-}" ]]; then VERSION="$PLIST_VERSION"; DRY_RUN="${1:-}"
+else VERSION="$1"; DRY_RUN="${2:-}"; fi
+[[ "$VERSION" == "$PLIST_VERSION" ]] || { echo "✗ Version $VERSION doesn't match Resources/Info.plist ($PLIST_VERSION). Bump the plist first." >&2; exit 1; }
 CACHE="${ELYXAR_BUILD_CACHE:-$HOME/Library/Caches/Elyxar-build}"
 CACHE="${CACHE:A}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-elyxar-notary}"

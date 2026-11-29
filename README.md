@@ -142,7 +142,7 @@ scripts/build.sh --clean  # deletes the build cache
 
 Build products live in `~/Library/Caches/Elyxar-build`, never in the project folder.
 `ELYXAR_SIGN_IDENTITY` picks a signing identity. Sign with a stable identity (not ad hoc) to keep
-macOS permissions across rebuilds. Builds from source don't update themselves.
+macOS permissions across rebuilds.
 
 Releasing (signing, notarization, appcast, Homebrew) is described in [RELEASING.md](RELEASING.md).
 

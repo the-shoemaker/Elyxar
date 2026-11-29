@@ -132,12 +132,15 @@ struct OptionsPanel: View {
                 .padding(.vertical, 4)
                 OptionToggle(title: "Keep on Top", symbol: "pin", isOn: $settings.alwaysOnTop, shortcut: .togglePin)
                 OptionToggle(title: "Click-Through", symbol: "cursorarrow.slash", isOn: $settings.clickThrough, shortcut: .toggleClickThrough)
-                OptionToggle(title: "Window Buttons on Hover", symbol: "circle.grid.2x1", isOn: $settings.trafficLightsOnHover)
-                OptionToggle(title: "Player on Hover", symbol: "playpause", isOn: $settings.showPlayer)
-                OptionToggle(title: "Progress Line", symbol: "minus", isOn: $settings.showProgress)
-                OptionToggle(title: "Buttons Only on Hover", symbol: "ellipsis.circle", isOn: $settings.buttonsOnHover)
-                OptionToggle(title: "Timing on Hover", symbol: "plusminus", isOn: $settings.timingOnHover)
-                OptionToggle(title: "Show Artwork", symbol: "photo", isOn: $settings.showArtwork)
+                Button { AppDelegate.shared?.showSettings(.appearance) } label: {
+                    HStack(spacing: 4) {
+                        Text("Player, artwork, hover…")
+                        Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
+                    }
+                }
+                .buttonStyle(.plain)
+                .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
+                .padding(.top, 2)
             }
             .animation(.easeInOut(duration: 0.2), value: settings.widgetMode)
 
@@ -163,7 +166,7 @@ struct OptionsPanel: View {
                     Label("Settings…", systemImage: "gearshape")
                 }
                 .buttonStyle(CompactPillStyle())
-                .help("Shortcuts, background defaults and permissions (⌘,)")
+                .help("All settings (⌘,)")
             }
         }
         .padding(16)

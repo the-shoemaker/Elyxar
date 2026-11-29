@@ -2,28 +2,50 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
-	<key>CFBundleName</key><string>Elyxar</string>
-	<key>CFBundleDisplayName</key><string>Elyxar</string>
-	<key>CFBundleIdentifier</key><string>app.elyxar.Elyxar</string>
-	<key>CFBundleExecutable</key><string>Elyxar</string>
-	<key>CFBundlePackageType</key><string>APPL</string>
-	<key>CFBundleShortVersionString</key><string>0.1.0</string>
-	<key>CFBundleVersion</key><string>1</string>
-	<key>CFBundleIconFile</key><string>AppIcon</string>
-	<key>LSMinimumSystemVersion</key><string>14.2</string>
-	<key>LSApplicationCategoryType</key><string>public.app-category.music</string>
-	<key>NSHighResolutionCapable</key><true/>
-	<key>NSSupportsAutomaticTermination</key><false/>
-	<key>NSHumanReadableCopyright</key><string>Open source · Lyrics from LRCLIB</string>
-	<key>NSAudioCaptureUsageDescription</key><string>Elyxar listens to the music that is playing to line the lyrics up automatically. Audio is processed on this Mac and never stored.</string>
-	<key>NSSpeechRecognitionUsageDescription</key><string>Elyxar recognises sung words on this Mac to line the lyrics up automatically.</string>
+	<key>CFBundleDisplayName</key>
+	<string>Elyxar</string>
 	<key>CFBundleDocumentTypes</key>
 	<array>
 		<dict>
-			<key>CFBundleTypeName</key><string>Lyrics</string>
-			<key>CFBundleTypeRole</key><string>Viewer</string>
-			<key>CFBundleTypeExtensions</key><array><string>lrc</string><string>ttml</string><string>srt</string></array>
+			<key>CFBundleTypeExtensions</key>
+			<array>
+				<string>lrc</string>
+				<string>ttml</string>
+				<string>srt</string>
+			</array>
+			<key>CFBundleTypeName</key>
+			<string>Lyrics</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
 		</dict>
 	</array>
+	<key>CFBundleExecutable</key>
+	<string>Elyxar</string>
+	<key>CFBundleIconFile</key>
+	<string>AppIcon</string>
+	<key>CFBundleIdentifier</key>
+	<string>app.elyxar.Elyxar</string>
+	<key>CFBundleName</key>
+	<string>Elyxar</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>1.0.0</string>
+	<key>CFBundleVersion</key>
+	<string>1</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.music</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>14.2</string>
+	<key>NSAudioCaptureUsageDescription</key>
+	<string>Elyxar listens to the music that is playing to line the lyrics up automatically. Audio is processed on this Mac and never stored.</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>Open source · Lyrics from LRCLIB</string>
+	<key>NSSpeechRecognitionUsageDescription</key>
+	<string>Elyxar recognises sung words on this Mac to line the lyrics up automatically.</string>
+	<key>NSSupportsAutomaticTermination</key>
+	<false/>
 </dict>
 </plist>

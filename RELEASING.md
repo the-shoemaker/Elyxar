@@ -4,9 +4,13 @@ Releases are built on a Mac with the Developer ID certificate. One command build
 notarizes, publishes the GitHub release with the Sparkle appcast, and updates the Homebrew cask.
 
 ```sh
-scripts/release.sh 0.2.0            # full release
-scripts/release.sh 0.2.0 --dry-run  # everything except publishing
+scripts/release.sh            # full release of the version in Resources/Info.plist
+scripts/release.sh --dry-run  # everything except publishing
 ```
+
+The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`) and is bumped in the
+commit that changes the app (see AGENTS.md). Passing a version (`scripts/release.sh 1.2.0`) only
+double-checks it. The build number is the commit count, so every build sorts after older ones.
 
 Set `ELYXAR_BUILD_CACHE` to keep build intermediates in a dedicated directory outside the
 repo. Set `ELYXAR_RELEASE_DIR` to retain release archives on a separate volume. Both scripts
@@ -20,7 +24,7 @@ SwiftPM's nested sandbox. `ELYXAR_SWIFT_BUILD_SYSTEM=native` selects the legacy 
 build system on Xcode versions that provide it. These settings are only needed when the
 environment prevents the default build system from running.
 
-Optional release notes: `release-notes/0.2.0.md` (used for GitHub and the update window).
+Optional release notes: `release-notes/<version>.md` (used for GitHub and the update window).
 
 ## One-time setup
 
