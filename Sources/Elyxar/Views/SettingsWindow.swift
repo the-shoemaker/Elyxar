@@ -22,12 +22,12 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .general: "gearshape.fill"
-        case .appearance: "paintbrush.fill"
+        case .general: "gearshape"
+        case .appearance: "paintbrush"
         case .shortcuts: "command"
-        case .covers: "photo.fill.on.rectangle.fill"
-        case .permissions: "hand.raised.fill"
-        case .about: "info.circle.fill"
+        case .covers: "photo.on.rectangle"
+        case .permissions: "hand.raised"
+        case .about: "info.circle"
         }
     }
 }
@@ -44,19 +44,34 @@ final class SettingsNavigation: ObservableObject {
     }
 }
 
-/// Settings window: an AppKit split view with a real sidebar (glass, toolbar, title like the system's own).
+/// Settings window: an AppKit split view with a classic full-height sidebar (solid sidebar material and a
+/// hairline divider, not the floating glass panel), a unified toolbar and the pane's title over the content.
 @MainActor
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     static let size = CGSize(width: 760, height: 580)
     static let minSize = CGSize(width: 660, height: 440)
     static let maxSize = CGSize(width: 1100, height: 1000)
     private var titleWatch: Any?
+    private let split = SettingsSplitViewController()
+    private static let separatorID = NSToolbarItem.Identifier("ElyxarSettings.separator")
+    private static let titleID = NSToolbarItem.Identifier("ElyxarSettings.title")
+    /// The pane title, drawn as a toolbar item right after the sidebar (the window's own title would sit by the
+    /// window buttons, since the sidebar here is a plain split item and not the floating glass one).
+    private let titleLabel: NSTextField = {
+        let label = NSTextField(labelWithString: "")
+        label.font = .systemFont(ofSize: 15, weight: .bold)
+        label.textColor = .labelColor
+        label.lineBreakMode = .byTruncatingTail
+        return label
+    }()
 
     init() {
-        let split = SettingsSplitViewController()
+        let split = self.split
         let sidebarHost = NSHostingController(rootView: SettingsSidebar())
         sidebarHost.sizingOptions = []
-        let sidebar = NSSplitViewItem(sidebarWithViewController: sidebarHost)
+        let sidebar = NSSplitViewItem(viewController: SidebarMaterialController(content: sidebarHost))
+        sidebar.canCollapse = true
+        sidebar.holdingPriority = .init(260)
         sidebar.minimumThickness = 210
         sidebar.maximumThickness = 210
         let detailHost = NSHostingController(rootView: SettingsDetail())
@@ -70,7 +85,8 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         window.contentMaxSize = Self.maxSize
         window.collectionBehavior.insert(.fullScreenNone)
         window.toolbarStyle = .unified
-        window.titlebarSeparatorStyle = .automatic
+        window.titleVisibility = .hidden
+        window.titlebarSeparatorStyle = .line
         window.isReleasedWhenClosed = false
         window.level = .floating // stays above a lyrics window that is kept on top
         super.init(window: window)
@@ -88,26 +104,48 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
 
         let nav = SettingsNavigation.shared
         window.title = nav.pane.title
-        titleWatch = nav.$pane.sink { [weak window] pane in window?.title = pane.title }
+        titleWatch = nav.$pane.sink { [weak window, titleLabel] pane in
+            window?.title = pane.title
+            titleLabel.stringValue = pane.title
+        }
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
-    // The tracking separator lines the toolbar up with the sidebar, so the title sits over the pane.
-    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, .toggleSidebar, .sidebarTrackingSeparator] }
-    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, .toggleSidebar, .sidebarTrackingSeparator] }
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
+    // The tracking separator follows the sidebar's divider, so the title sits over the pane.
+    func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
+        [.flexibleSpace, .toggleSidebar, Self.separatorID, Self.titleID, .flexibleSpace]
+    }
+    func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
+    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+        switch id {
+        case Self.separatorID:
+            return NSTrackingSeparatorToolbarItem(identifier: id, splitView: split.splitView, dividerIndex: 0)
+        case Self.titleID:
+            let item = NSToolbarItem(itemIdentifier: id)
+            // Inset from the divider like the system's own titles, lined up with the cards below.
+            let container = NSStackView(views: [titleLabel])
+            container.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
+            item.view = container
+            item.isBordered = false
+            item.label = ""
+            return item
+        default:
+            return nil
+        }
+    }
 }
 
 /// Collapses and expands the sidebar with a soft animation. While the sidebar opens, its part of the toolbar
 /// is briefly too narrow for the sidebar button, and AppKit would flash the overflow chevron; the button is
 /// hidden for those moments (a hidden item never overflows) and comes back when the sidebar is open.
 private final class SettingsSplitViewController: NSSplitViewController {
+    override func validateUserInterfaceItem(_ item: NSValidatedUserInterfaceItem) -> Bool {
+        item.action == #selector(toggleSidebar(_:)) ? true : super.validateUserInterfaceItem(item)
+    }
+
     override func toggleSidebar(_ sender: Any?) {
-        guard let sidebar = splitViewItems.first(where: { $0.behavior == .sidebar }) else {
-            super.toggleSidebar(sender)
-            return
-        }
+        guard let sidebar = splitViewItems.first else { return }
         let expanding = sidebar.isCollapsed
         guard #available(macOS 15, *),
               let button = view.window?.toolbar?.items.first(where: { $0.itemIdentifier == .toggleSidebar }) else {
@@ -127,6 +165,33 @@ private final class SettingsSplitViewController: NSSplitViewController {
         }, completionHandler: {
             button.isHidden = false
         })
+    }
+}
+
+/// Classic sidebar background: the system sidebar material, full height, dimming with the window.
+private final class SidebarMaterialController: NSViewController {
+    private let content: NSViewController
+    init(content: NSViewController) {
+        self.content = content
+        super.init(nibName: nil, bundle: nil)
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let material = NSVisualEffectView()
+        material.material = .sidebar
+        material.blendingMode = .behindWindow
+        material.state = .followsWindowActiveState
+        addChild(content)
+        content.view.translatesAutoresizingMaskIntoConstraints = false
+        material.addSubview(content.view)
+        NSLayoutConstraint.activate([
+            content.view.leadingAnchor.constraint(equalTo: material.leadingAnchor),
+            content.view.trailingAnchor.constraint(equalTo: material.trailingAnchor),
+            content.view.topAnchor.constraint(equalTo: material.topAnchor),
+            content.view.bottomAnchor.constraint(equalTo: material.bottomAnchor),
+        ])
+        view = material
     }
 }
 
@@ -291,7 +356,7 @@ private struct DividedRows: _VariadicView_MultiViewRoot {
 /// One line in a card: tinted icon, title (and a quiet subtitle), control on the right.
 private struct SettingsRow<Trailing: View>: View {
     var symbol: String?
-    var tint: Color = .accentColor
+    var tint: Color = .primary
     let title: String
     var subtitle: String?
     @ViewBuilder var trailing: Trailing
@@ -307,6 +372,8 @@ private struct SettingsRow<Trailing: View>: View {
             }
             VStack(alignment: .leading, spacing: 2) {
                 Text(title).font(.system(size: 13))
+                    .lineLimit(1)
+                    .fixedSize(horizontal: true, vertical: false) // titles never wrap; the control gives way
                 if let subtitle {
                     Text(subtitle).font(.system(size: 11.5)).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -323,7 +390,7 @@ private struct SettingsRow<Trailing: View>: View {
 
 private struct ToggleRow: View {
     var symbol: String?
-    var tint: Color = .accentColor
+    var tint: Color = .primary
     let title: String
     var subtitle: String?
     @Binding var isOn: Bool
@@ -336,7 +403,7 @@ private struct ToggleRow: View {
 
 private struct SliderRow: View {
     var symbol: String?
-    var tint: Color = .accentColor
+    var tint: Color = .primary
     let title: String
     @Binding var value: Double
     var range: ClosedRange<Double> = 0...1
@@ -344,7 +411,7 @@ private struct SliderRow: View {
     var body: some View {
         SettingsRow(symbol: symbol, tint: tint, title: title) {
             HStack(spacing: 10) {
-                Slider(value: $value, in: range).frame(width: 220)
+                Slider(value: $value, in: range).frame(minWidth: 110, idealWidth: 220, maxWidth: 220)
                 Text(format(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
             }
         }
@@ -356,12 +423,18 @@ private struct SegmentedPicker<Value: Hashable>: View {
     @Binding var selection: Value
     let options: [(Value, String)]
     var body: some View {
+        // Segmented while there's room, a compact pop-up menu when the window is narrow.
+        ViewThatFits(in: .horizontal) {
+            picker.pickerStyle(.segmented).fixedSize()
+            picker.pickerStyle(.menu).fixedSize()
+        }
+    }
+
+    private var picker: some View {
         Picker("", selection: $selection) {
             ForEach(options, id: \.0) { Text($0.1).tag($0.0) }
         }
-        .pickerStyle(.segmented)
         .labelsHidden()
-        .fixedSize()
     }
 }
 
@@ -485,7 +558,7 @@ private struct ShortcutsPane: View {
     var body: some View {
         SettingsPage {
             SettingsCard("Global Shortcuts",
-                         footer: "Click a shortcut and press the keys, then Return to save or Esc to cancel. Hover to remove one. “For 5s” switches back by itself; pressing the shortcut again switches back right away.") {
+                         footer: "Click a shortcut and press the keys, then Return to save or Esc to cancel. Hover to remove one. A time like “5 s” switches back by itself; pressing the shortcut again switches back right away.") {
                 ForEach(HotKeyAction.allCases) { action in
                     SettingsRow(symbol: action.symbol, title: action.title) {
                         HStack(spacing: 10) {
