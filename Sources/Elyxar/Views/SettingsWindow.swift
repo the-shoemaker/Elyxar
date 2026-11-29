@@ -22,12 +22,12 @@ enum SettingsPane: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
-        case .general: "gearshape"
-        case .appearance: "paintbrush"
+        case .general: "gearshape.fill"
+        case .appearance: "paintbrush.fill"
         case .shortcuts: "command"
-        case .covers: "photo.on.rectangle"
-        case .permissions: "hand.raised"
-        case .about: "info.circle"
+        case .covers: "photo.fill.on.rectangle.fill"
+        case .permissions: "hand.raised.fill"
+        case .about: "info.circle.fill"
         }
     }
 }
@@ -48,6 +48,8 @@ final class SettingsNavigation: ObservableObject {
 @MainActor
 final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     static let size = CGSize(width: 760, height: 580)
+    static let minSize = CGSize(width: 660, height: 440)
+    static let maxSize = CGSize(width: 1100, height: 1000)
     private var titleWatch: Any?
 
     init() {
@@ -63,7 +65,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         split.addSplitViewItem(NSSplitViewItem(viewController: detailHost))
 
         let window = NSWindow(contentViewController: split)
-        window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+        window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
+        window.contentMinSize = Self.minSize
+        window.contentMaxSize = Self.maxSize
+        window.collectionBehavior.insert(.fullScreenNone)
         window.toolbarStyle = .unified
         window.titlebarSeparatorStyle = .automatic
         window.isReleasedWhenClosed = false
@@ -76,10 +81,10 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         toolbar.allowsUserCustomization = false
         window.toolbar = toolbar
 
+        // Opens at the size it was left at (within the limits), centred the first time.
         window.setContentSize(Self.size)
-        window.setFrameAutosaveName("ElyxarSettings")
         if !window.setFrameUsingName("ElyxarSettings") { window.center() }
-        window.setContentSize(Self.size)
+        window.setFrameAutosaveName("ElyxarSettings")
 
         let nav = SettingsNavigation.shared
         window.title = nav.pane.title
@@ -94,35 +99,58 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
 }
 
-/// Collapses and expands the sidebar without animation. While the sidebar animates open, its part of the
-/// toolbar is briefly too narrow for the spacer and the sidebar button, so AppKit flashes the overflow chevron.
+/// Collapses and expands the sidebar with a soft animation. While the sidebar opens, its part of the toolbar
+/// is briefly too narrow for the sidebar button, and AppKit would flash the overflow chevron; the button is
+/// hidden for those moments (a hidden item never overflows) and comes back when the sidebar is open.
 private final class SettingsSplitViewController: NSSplitViewController {
     override func toggleSidebar(_ sender: Any?) {
         guard let sidebar = splitViewItems.first(where: { $0.behavior == .sidebar }) else {
             super.toggleSidebar(sender)
             return
         }
-        NSAnimationContext.runAnimationGroup { context in
-            context.duration = 0
-            context.allowsImplicitAnimation = false
-            sidebar.isCollapsed.toggle()
+        let expanding = sidebar.isCollapsed
+        guard #available(macOS 15, *),
+              let button = view.window?.toolbar?.items.first(where: { $0.itemIdentifier == .toggleSidebar }) else {
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = 0
+                context.allowsImplicitAnimation = false
+                sidebar.isCollapsed.toggle()
+            }
+            return
         }
+        if expanding { button.isHidden = true }
+        NSAnimationContext.runAnimationGroup({ context in
+            context.duration = 0.3
+            context.timingFunction = CAMediaTimingFunction(controlPoints: 0.25, 0.1, 0.25, 1)
+            context.allowsImplicitAnimation = true
+            sidebar.animator().isCollapsed = !expanding
+        }, completionHandler: {
+            button.isHidden = false
+        })
     }
 }
 
-/// The sidebar: items start right under the toolbar, About sits at the bottom.
+/// The sidebar: items start right under the toolbar and scroll (with the usual rubber band); About sits at the bottom.
 private struct SettingsSidebar: View {
     @ObservedObject private var nav = SettingsNavigation.shared
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            ForEach(SettingsPane.main) { SidebarRow(pane: $0, selected: nav.pane == $0) { nav.pane = $0 } }
-            Spacer(minLength: 0)
-            SidebarRow(pane: .about, selected: nav.pane == .about) { nav.pane = $0 }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 2) {
+                ForEach(SettingsPane.main) { SidebarRow(pane: $0, selected: nav.pane == $0) { nav.pane = $0 } }
+            }
+            .padding(.horizontal, 10)
+            .padding(.top, 6)
+            .padding(.bottom, 10)
         }
-        .padding(.horizontal, 10)
-        .padding(.top, 6)
-        .padding(.bottom, 12)
+        .scrollBounceBehavior(.always)
+        .scrollIndicators(.never)
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            SidebarRow(pane: .about, selected: nav.pane == .about) { nav.pane = $0 }
+                .padding(.horizontal, 10)
+                .padding(.top, 4)
+                .padding(.bottom, 12)
+        }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
     }
 }
@@ -135,18 +163,19 @@ private struct SidebarRow: View {
 
     var body: some View {
         Button { select(pane) } label: {
-            HStack(spacing: 9) {
+            HStack(spacing: 10) {
                 Image(systemName: pane.symbol)
-                    .font(.system(size: 14))
+                    .font(.system(size: 17, weight: .regular))
+                    .symbolRenderingMode(.hierarchical)
                     .foregroundStyle(Color.accentColor)
-                    .frame(width: 22)
+                    .frame(width: 26)
                 Text(pane.title)
-                    .font(.system(size: 13, weight: selected ? .semibold : .regular))
+                    .font(.system(size: 13.5, weight: selected ? .semibold : .regular))
                     .foregroundStyle(.primary)
                 Spacer(minLength: 0)
             }
             .padding(.horizontal, 8)
-            .frame(height: 32)
+            .frame(height: 36)
             .background(RoundedRectangle(cornerRadius: 8, style: .continuous)
                 .fill(Color.primary.opacity(selected ? 0.1 : hovering ? 0.05 : 0)))
             .contentShape(Rectangle())
@@ -195,11 +224,13 @@ private struct SettingsPage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) { content }
+                .frame(maxWidth: 720) // wide windows keep a readable column, centred
                 .padding(.horizontal, 24)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
+                .frame(maxWidth: .infinity)
         }
-        .scrollBounceBehavior(.basedOnSize)
+        .scrollBounceBehavior(.always) // rubber band like every native page, even when it all fits
     }
 }
 
@@ -270,6 +301,7 @@ private struct SettingsRow<Trailing: View>: View {
             if let symbol {
                 Image(systemName: symbol)
                     .font(.system(size: 15))
+                    .symbolVariant(.fill)
                     .foregroundStyle(tint)
                     .frame(width: 24)
             }
