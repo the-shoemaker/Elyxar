@@ -25,6 +25,7 @@ build system on Xcode versions that provide it. These settings are only needed w
 environment prevents the default build system from running.
 
 Optional release notes: `release-notes/<version>.md` (used for GitHub and the update window).
+The update feed embeds these notes, so it does not depend on a separate notes download.
 
 ## One-time setup
 

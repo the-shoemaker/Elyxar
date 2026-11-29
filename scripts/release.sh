@@ -94,6 +94,7 @@ curl -fsSL "https://github.com/$GITHUB_REPO/releases/latest/download/appcast.xml
 "$SPARKLE_BIN/generate_appcast" \
   --download-url-prefix "https://github.com/$GITHUB_REPO/releases/download/v$VERSION/" \
   --link "https://github.com/$GITHUB_REPO" \
+  --embed-release-notes \
   "$DIST"
 
 SHA="$(shasum -a 256 "$ZIP" | cut -d' ' -f1)"
