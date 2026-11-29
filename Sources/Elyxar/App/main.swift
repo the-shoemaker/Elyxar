@@ -25,6 +25,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         Updater.shared.start()
         ArtworkCache.schedulePrune()
         if !UserDefaults.standard.bool(forKey: "onboardingDone") { showOnboarding() }
+        if let i = CommandLine.arguments.firstIndex(of: "--settings") { // developer aid: open a settings pane
+            let name = CommandLine.arguments.dropFirst(i + 1).first
+            showSettings(name.flatMap(SettingsPane.init(rawValue:)))
+        }
         HotKeyCenter.shared.handler = { [weak self] action in self?.perform(action) }
         HotKeyCenter.shared.install()
         installArrowKeys()
@@ -96,36 +100,28 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
-    func showSettings() {
+    func showSettings(_ pane: SettingsPane? = nil) {
+        if let pane { UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane") }
         if settingsWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 600),
-                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-            window.title = "Elyxar Settings"
-            window.titlebarAppearsTransparent = true
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.backgroundColor = NSColor(white: 0.08, alpha: 1)
+            // Fixed size, sidebar, unified toolbar: a regular macOS settings window.
+            let hosting = NSHostingController(rootView: SettingsView())
+            hosting.sizingOptions = []
+            hosting.sceneBridgingOptions = [.title, .toolbars]
+            let window = NSWindow(contentViewController: hosting)
+            window.styleMask = [.titled, .closable, .miniaturizable, .fullSizeContentView]
+            window.title = "Settings"
+            window.toolbar = NSToolbar(identifier: "ElyxarSettings")
+            window.toolbarStyle = .unified
+            window.titlebarSeparatorStyle = .none
             window.isReleasedWhenClosed = false
-            let hosting = NSHostingView(rootView: SettingsView().padding(.top, 2))
-            window.contentView = hosting
-            window.level = .floating
-            window.center()
+            window.setContentSize(SettingsView.size)
+            window.level = .floating // stays above a lyrics window that is kept on top
+            window.setFrameAutosaveName("ElyxarSettings")
+            if !window.setFrameUsingName("ElyxarSettings") { window.center() }
+            window.setContentSize(SettingsView.size)
             settingsWindow = window
         }
         Permissions.shared.refresh()
-        // Size the window to its content (title bar included), so nothing scrolls or hides under it.
-        if let window = settingsWindow, let view = window.contentView {
-            view.layoutSubtreeIfNeeded()
-            var size = view.fittingSize
-            if size.width < 200 || size.height < 200 { size = NSSize(width: 440, height: 800) } // never collapse to nothing
-            if let screen = (window.screen ?? NSScreen.main)?.visibleFrame { size.height = min(size.height, screen.height - 40) }
-            let top = window.frame.maxY
-            window.setContentSize(size)
-            window.setFrameTopLeftPoint(NSPoint(x: window.frame.minX, y: top))
-            // Keep it fully on screen.
-            if let screen = (window.screen ?? NSScreen.main)?.visibleFrame, !screen.contains(window.frame) {
-                window.center()
-            }
-        }
         settingsWindow?.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
     }

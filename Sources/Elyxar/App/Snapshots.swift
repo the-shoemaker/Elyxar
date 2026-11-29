@@ -113,11 +113,10 @@ enum Snapshots {
                 }
                 panel.orderOut(nil)
                 // Settings window content too.
-                let settingsHost = NSHostingView(rootView: SettingsView().padding(.top, 30).background(Color(white: 0.08)))
-                let settingsWindow = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 800), styleMask: [.borderless], backing: .buffered, defer: false)
+                let settingsHost = NSHostingView(rootView: SettingsView())
+                let settingsWindow = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size), styleMask: [.borderless], backing: .buffered, defer: false)
                 settingsWindow.appearance = NSAppearance(named: .darkAqua)
                 settingsWindow.contentView = settingsHost
-                settingsWindow.setContentSize(settingsHost.fittingSize)
                 settingsWindow.orderFront(nil)
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     if let rep = settingsHost.bitmapImageRepForCachingDisplay(in: settingsHost.bounds) {

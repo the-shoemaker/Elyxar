@@ -214,63 +214,6 @@ struct ElyxarMenuItems: View {
     }
 }
 
-/// Settings window: shortcuts and a few defaults.
-struct SettingsView: View {
-    @ObservedObject private var settings = Settings.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
-            SectionLabel(title: "Global Shortcuts")
-            VStack(spacing: 14) {
-                ForEach(HotKeyAction.allCases) { action in
-                    HStack {
-                        Image(systemName: action.symbol).frame(width: 20).foregroundStyle(.white.opacity(0.6))
-                        Text(action.title).font(.system(size: 13))
-                        Spacer()
-                        if action.supportsDuration { ShortcutDurationMenu(action: action) }
-                        ShortcutRecorder(action: action)
-                    }
-                }
-            }
-            Text("Click a shortcut and press the new keys, then Return to save or Esc to cancel. Hover to remove one. “For 5s” makes a shortcut switch back by itself; pressing it again switches back right away.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                .fixedSize(horizontal: false, vertical: true)
-            Divider().overlay(Color.white.opacity(0.08))
-            SectionLabel(title: "Appearance")
-            HStack(alignment: .top, spacing: 12) {
-                BackgroundCard(title: "Window", symbol: "macwindow", caption: "Remembered for the window",
-                               darkness: $settings.backgroundOpacity, blur: $settings.backgroundBlur,
-                               textSize: $settings.textSize, autoText: $settings.autoTextSize)
-                BackgroundCard(title: "Widget", symbol: "rectangle.inset.topleft.filled", caption: "Remembered for the widget",
-                               darkness: $settings.widgetOpacity, blur: $settings.widgetBlur,
-                               textSize: $settings.widgetTextSize, autoText: $settings.widgetAutoTextSize)
-            }
-            Text("Darkness and blur only change the background. Text, artwork and controls stay solid.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                .fixedSize(horizontal: false, vertical: true)
-            Divider().overlay(Color.white.opacity(0.08))
-            SectionLabel(title: "Covers")
-            CoversSettings()
-            Divider().overlay(Color.white.opacity(0.08))
-            SectionLabel(title: "Updates")
-            UpdateSettings()
-            Divider().overlay(Color.white.opacity(0.08))
-            SectionLabel(title: "Permissions")
-            PermissionsView()
-            Button("Show Setup Again") { AppDelegate.shared?.showOnboarding() }
-                .buttonStyle(.plain).font(.system(size: 12, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
-            Text("Lyrics come from LRCLIB (lrclib.net), a free and open lyrics database.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.35))
-                .fixedSize(horizontal: false, vertical: true)
-        }
-        .padding(20)
-        .frame(width: 440)
-        .foregroundStyle(.white)
-        .background(Color(white: 0.08))
-        .preferredColorScheme(.dark)
-    }
-}
-
 
 /// One fixed-height line under the timing controls: progress, results and messages
 /// crossfade here instead of inserting rows (no layout shift).
@@ -311,7 +254,7 @@ private struct TimingStatusLine: View {
                 HStack(spacing: 6) {
                     Text(text).lineLimit(1).truncationMode(.tail)
                     if fix {
-                        Button("Fix Permissions…") { AppDelegate.shared?.showSettings() }
+                        Button("Fix Permissions…") { AppDelegate.shared?.showSettings(.permissions) }
                             .buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(.white.opacity(0.9))
                     }
                 }
@@ -396,72 +339,6 @@ private struct PanelDivider: View {
 }
 
 
-/// Slider with its value as a percentage.
-private struct PercentSlider: View {
-    @Binding var value: Double
-    var body: some View {
-        HStack(spacing: 8) {
-            ElyxarSlider(value: $value, range: 0...1)
-            Text("\(Int((value * 100).rounded()))%")
-                .font(.system(size: 11)).monospacedDigit()
-                .foregroundStyle(.white.opacity(0.5))
-                .frame(width: 32, alignment: .trailing)
-        }
-    }
-}
-
-
-/// Darkness, blur and text size for one mode, as a small card.
-private struct BackgroundCard: View {
-    let title: String
-    let symbol: String
-    let caption: String
-    @Binding var darkness: Double
-    @Binding var blur: Double
-    @Binding var textSize: Double
-    @Binding var autoText: Bool
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            VStack(alignment: .leading, spacing: 2) {
-                Label(title, systemImage: symbol).font(.system(size: 12, weight: .semibold))
-                Text(caption).font(.system(size: 10.5)).foregroundStyle(.white.opacity(0.4))
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Darkness").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-                PercentSlider(value: $darkness)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                Text("Blur").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-                PercentSlider(value: $blur)
-            }
-            VStack(alignment: .leading, spacing: 4) {
-                HStack {
-                    Text("Text Size").font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-                    Spacer()
-                    Button(autoText ? "Auto" : "Use Auto") { autoText = true }
-                        .buttonStyle(.plain)
-                        .font(.system(size: 10.5, weight: .semibold))
-                        .foregroundStyle(.white.opacity(autoText ? 0.35 : 0.8))
-                        .disabled(autoText)
-                }
-                HStack(spacing: 8) {
-                    ElyxarSlider(value: Binding(get: { textSize }, set: { textSize = $0; autoText = false }), range: 12...80)
-                        .opacity(autoText ? 0.45 : 1)
-                    Text(autoText ? "Auto" : "\(Int(textSize.rounded())) pt")
-                        .font(.system(size: 11)).monospacedDigit()
-                        .foregroundStyle(.white.opacity(0.5))
-                        .frame(width: 36, alignment: .trailing)
-                }
-            }
-        }
-        .padding(12)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.12)))
-    }
-}
-
-
 /// Big button: switch between the normal window and the corner widget.
 private struct ModeSwitchButton: View {
     @EnvironmentObject private var settings: Settings
@@ -498,79 +375,3 @@ private struct ModeSwitchButton: View {
 }
 
 
-/// "Stays" or "for 5s": a shortcut can switch something on only for a while (then it switches back).
-private struct ShortcutDurationMenu: View {
-    let action: HotKeyAction
-    @ObservedObject private var center = HotKeyCenter.shared
-
-    private var options: [Double] { action == .timing ? [2, 3, 5, 10] : [0, 3, 5, 10, 30, 60] }
-
-    private func label(_ seconds: Double) -> String {
-        if seconds == 0 { return "Stays" }
-        return seconds < 60 ? "For \(Int(seconds))s" : "For \(Int(seconds / 60)) min"
-    }
-
-    var body: some View {
-        Menu {
-            ForEach(options, id: \.self) { seconds in
-                Button { center.setDuration(seconds, for: action) } label: {
-                    if seconds == action.duration { Label(label(seconds), systemImage: "checkmark") } else { Text(label(seconds)) }
-                }
-            }
-        } label: {
-            HStack(spacing: 4) {
-                Image(systemName: action.duration > 0 ? "timer" : "pin")
-                Text(label(action.duration))
-            }
-            .font(.system(size: 11, weight: .medium))
-            .foregroundStyle(.white.opacity(action.duration > 0 ? 0.85 : 0.45))
-        }
-        .menuStyle(.borderlessButton)
-        .menuIndicator(.hidden)
-        .fixedSize()
-        .help(action == .timing ? "How long the timing control stays visible" : "Switch back automatically after a while")
-    }
-}
-
-private struct UpdateSettings: View {
-    @ObservedObject private var updater = Updater.shared
-
-    var body: some View {
-        HStack {
-            if updater.isAvailable {
-                OptionToggle(title: "Check Automatically", symbol: "arrow.down.circle", isOn: $updater.automaticallyChecks)
-            } else {
-                Text("This build doesn’t update itself (built from source).")
-                    .font(.system(size: 12)).foregroundStyle(.white.opacity(0.5))
-                Spacer()
-            }
-            Button("Check Now") { updater.checkForUpdates() }
-                .buttonStyle(CompactPillStyle())
-                .disabled(!updater.isAvailable)
-        }
-    }
-}
-
-private struct CoversSettings: View {
-    @ObservedObject private var settings = Settings.shared
-    @State private var cacheSize: Int64 = ArtworkCache.sizeOnDisk()
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            OptionToggle(title: "Find Missing Covers Online", symbol: "photo.badge.arrow.down", isOn: $settings.fetchCovers)
-            OptionToggle(title: "Replace Low-Quality Covers", symbol: "sparkles", isOn: $settings.upgradeCovers)
-            HStack {
-                Text("High-quality covers come from the iTunes catalog and are cached. Cache: \(ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file)) of 1 GB, oldest removed first.")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
-                    .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 8)
-                Button("Clear") {
-                    ArtworkCache.clear()
-                    cacheSize = ArtworkCache.sizeOnDisk()
-                }
-                .buttonStyle(CompactPillStyle())
-            }
-        }
-        .onAppear { cacheSize = ArtworkCache.sizeOnDisk() }
-    }
-}

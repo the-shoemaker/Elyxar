@@ -60,6 +60,12 @@ rm -rf "$CACHE/stage"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp "$BIN" "$STAGE/Contents/MacOS/Elyxar"
 strip -x "$STAGE/Contents/MacOS/Elyxar" 2>/dev/null || true
+# SwiftPM records the deployment target as the SDK version. macOS then treats Elyxar as an old
+# app and draws it with the previous design (no Liquid Glass). Record the real SDK instead.
+SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
+if [[ -n "$SDK_VERSION" ]]; then
+  vtool -set-build-version macos 14.2 "$SDK_VERSION" -replace -output "$STAGE/Contents/MacOS/Elyxar" "$STAGE/Contents/MacOS/Elyxar" 2>/dev/null || true
+fi
 cp "$ROOT/Resources/Info.plist" "$STAGE/Contents/Info.plist"
 cp "$ROOT/Bridge/bridge.pl" "$STAGE/Contents/Resources/bridge.pl"
 cp "$CACHE/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
