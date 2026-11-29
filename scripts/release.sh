@@ -16,8 +16,13 @@ set -euo pipefail
 VERSION="${1:?usage: scripts/release.sh <version> [--dry-run]}"
 DRY_RUN="${2:-}"
 ROOT="${0:A:h:h}"
-CACHE="$HOME/Library/Caches/Elyxar-build"
+CACHE="${ELYXAR_BUILD_CACHE:-$HOME/Library/Caches/Elyxar-build}"
+CACHE="${CACHE:A}"
 NOTARY_PROFILE="${NOTARY_PROFILE:-elyxar-notary}"
+# A build script's environment changes do not propagate back to this process.
+if [[ -z "${DEVELOPER_DIR:-}" && -d /Applications/Xcode.app ]]; then
+  export DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer
+fi
 cd "$ROOT"
 source "$ROOT/release.config"
 
@@ -26,7 +31,7 @@ fail() { echo "✗ $*" >&2; exit 1; }
 [[ -s Resources/SparklePublicKey.txt ]] || fail "Missing Resources/SparklePublicKey.txt (see RELEASING.md)"
 [[ -z "$(git status --porcelain 2>/dev/null)" ]] || [[ "$DRY_RUN" == "--dry-run" ]] || fail "Commit your changes first"
 
-IDENTITY="${ELYXAR_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)".*/\1/')}"
+IDENTITY="${ELYXAR_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)}"
 [[ "$IDENTITY" == Developer\ ID* ]] || fail "No Developer ID Application certificate found"
 
 BUILD="$(git rev-list --count HEAD 2>/dev/null || date +%Y%m%d%H%M)"
@@ -35,15 +40,44 @@ ELYXAR_VERSION="$VERSION" ELYXAR_BUILD="$BUILD" ELYXAR_SIGN_IDENTITY="$IDENTITY"
 APP="$CACHE/stage/Elyxar.app"
 codesign --verify --deep --strict "$APP"
 
-DIST="$CACHE/dist/$VERSION"
-rm -rf "$DIST"; mkdir -p "$DIST"
+DIST_ROOT="${ELYXAR_RELEASE_DIR:-$CACHE/dist}"
+mkdir -p "$DIST_ROOT/$VERSION"
+# Keep previous dry runs and known-good archives intact.
+DIST="$(mktemp -d "$DIST_ROOT/$VERSION/run.XXXXXX")"
+WORK_TMP="$DIST/.temporary"
+mkdir -p "$WORK_TMP"
+cleanup() {
+  local result=$1
+  # A failed tap push can leave a useful unpublished commit.
+  if (( result != 0 )) && [[ -d "$WORK_TMP/tap/.git" ]]; then
+    mv "$WORK_TMP/tap" "$DIST/tap-recovery"
+    echo "Tap recovery checkout retained in $DIST/tap-recovery" >&2
+  fi
+  rm -rf -- "$WORK_TMP"
+}
+trap 'cleanup $?' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 ZIP="$DIST/Elyxar-$VERSION.zip"
 
 echo "› Notarizing (a few minutes)"
-ditto -c -k --keepParent "$APP" "$ZIP"
-xcrun notarytool submit "$ZIP" --keychain-profile "$NOTARY_PROFILE" --wait
+SUBMISSION="$WORK_TMP/notary-submission.zip"
+ditto -c -k --keepParent "$APP" "$SUBMISSION"
+NOTARY_RESULT=0
+xcrun notarytool submit "$SUBMISSION" --keychain-profile "$NOTARY_PROFILE" --wait \
+  --output-format json > "$DIST/notarization.json" || NOTARY_RESULT=$?
+NOTARY_STATUS="$(plutil -extract status raw -o - "$DIST/notarization.json" 2>/dev/null || true)"
+if (( NOTARY_RESULT != 0 )) || [[ "$NOTARY_STATUS" != Accepted ]]; then
+  mv "$SUBMISSION" "$DIST/notary-submission.zip"
+  NOTARY_ID="$(plutil -extract id raw -o - "$DIST/notarization.json" 2>/dev/null || true)"
+  if [[ -n "$NOTARY_ID" ]]; then
+    xcrun notarytool log "$NOTARY_ID" --keychain-profile "$NOTARY_PROFILE" \
+      "$DIST/notarization-log.json" || true
+  fi
+  fail "Notarization failed; submission and diagnostics retained in $DIST"
+fi
 xcrun stapler staple "$APP"
-rm "$ZIP"
+xcrun stapler validate "$APP"
 ditto -c -k --keepParent "$APP" "$ZIP"   # ship the stapled app
 spctl --assess --type execute --verbose "$APP"
 
@@ -69,17 +103,18 @@ fi
 echo "› GitHub release v$VERSION"
 NOTES=(--generate-notes)
 [[ -f "$ROOT/release-notes/$VERSION.md" ]] && NOTES=(--notes-file "$ROOT/release-notes/$VERSION.md")
-gh release create "v$VERSION" "$ZIP" "$DIST/appcast.xml" --repo "$GITHUB_REPO" --title "Elyxar $VERSION" "${NOTES[@]}"
+gh release create "v$VERSION" "$ZIP" "$DIST/appcast.xml" --repo "$GITHUB_REPO" \
+  --target "$(git rev-parse HEAD)" --title "Elyxar $VERSION" "${NOTES[@]}"
 
 echo "› Homebrew tap"
-TAP="$CACHE/tap"
-rm -rf "$TAP"
+TAP="$WORK_TMP/tap"
 gh repo clone "$HOMEBREW_TAP" "$TAP" -- --depth 1
 mkdir -p "$TAP/Casks"
 cp "$CASK" "$TAP/Casks/elyxar.rb"
 git -C "$TAP" add Casks/elyxar.rb
-git -C "$TAP" commit -m "elyxar $VERSION"
-git -C "$TAP" push
+git -C "$TAP" -c user.name="$(git config user.name)" \
+  -c user.email="$(git config user.email)" commit -m "elyxar $VERSION"
+git -C "$TAP" -c credential.helper= -c 'credential.helper=!gh auth git-credential' push
 
 echo "✓ Released Elyxar $VERSION"
 echo "  brew install --cask ${HOMEBREW_TAP%%/*}/tap/elyxar"

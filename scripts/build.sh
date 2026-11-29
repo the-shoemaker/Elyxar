@@ -8,7 +8,8 @@
 set -euo pipefail
 
 ROOT="${0:A:h:h}"
-CACHE="$HOME/Library/Caches/Elyxar-build"
+CACHE="${ELYXAR_BUILD_CACHE:-$HOME/Library/Caches/Elyxar-build}"
+CACHE="${CACHE:A}"
 APP_DIR="${ELYXAR_INSTALL_DIR:-$HOME/Applications}"
 APP="$APP_DIR/Elyxar.app"
 
@@ -36,7 +37,11 @@ cd "$ROOT"
 
 echo "› Compiling app"
 LOG="$CACHE/build.log"
-if ! swift build -c release --scratch-path "$CACHE/spm" > "$LOG" 2>&1; then
+SWIFT_OPTIONS=(--cache-path "$CACHE/swiftpm-cache" --config-path "$CACHE/swiftpm-config" --security-path "$CACHE/swiftpm-security")
+[[ -n "${ELYXAR_SWIFT_BUILD_SYSTEM:-}" ]] && SWIFT_OPTIONS+=(--build-system "$ELYXAR_SWIFT_BUILD_SYSTEM")
+# An outer sandbox (for example Codex) can prohibit SwiftPM's nested sandbox.
+[[ "${ELYXAR_DISABLE_SWIFTPM_SANDBOX:-0}" == 1 ]] && SWIFT_OPTIONS+=(--disable-sandbox)
+if ! swift build -c release --scratch-path "$CACHE/spm" "${SWIFT_OPTIONS[@]}" > "$LOG" 2>&1; then
   grep -E "error:" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' | sort -u | head -30
   echo "✗ Build failed (full log: $LOG)"
   exit 1
@@ -83,7 +88,7 @@ fi
 # so ad-hoc builds lose them on every rebuild. Prefer a real certificate.
 IDENTITY="${ELYXAR_SIGN_IDENTITY:-}"
 if [[ -z "$IDENTITY" ]]; then
-  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | grep -E 'Developer ID Application|Apple Development' | head -1 | sed -E 's/.*"(.*)".*/\1/')"
+  IDENTITY="$(security find-identity -v -p codesigning 2>/dev/null | grep -E 'Developer ID Application|Apple Development' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)"
 fi
 IDENTITY="${IDENTITY:--}"
 echo "› Signing"

@@ -8,6 +8,18 @@ scripts/release.sh 0.2.0            # full release
 scripts/release.sh 0.2.0 --dry-run  # everything except publishing
 ```
 
+Set `ELYXAR_BUILD_CACHE` to keep build intermediates in a dedicated directory outside the
+repo. Set `ELYXAR_RELEASE_DIR` to retain release archives on a separate volume. Both scripts
+use the same build-cache setting. Each release run gets its own directory so a real release
+does not overwrite a successful dry run. Temporary submission archives and tap clones are
+cleaned on exit; rejected submissions, notary diagnostics, and failed tap pushes are retained
+in the release directory for recovery.
+
+When building inside an existing sandbox, `ELYXAR_DISABLE_SWIFTPM_SANDBOX=1` disables
+SwiftPM's nested sandbox. `ELYXAR_SWIFT_BUILD_SYSTEM=native` selects the legacy native
+build system on Xcode versions that provide it. These settings are only needed when the
+environment prevents the default build system from running.
+
 Optional release notes: `release-notes/0.2.0.md` (used for GitHub and the update window).
 
 ## One-time setup
@@ -18,16 +30,17 @@ Optional release notes: `release-notes/0.2.0.md` (used for GitHub and the update
 3. **Notarization credentials** stored in the keychain (never in the repo):
    ```sh
    xcrun notarytool store-credentials elyxar-notary \
-     --apple-id "<apple id>" --team-id "<team id>" --password "<app-specific password>"
+     --apple-id "<apple id>" --team-id "<team id>"
    ```
-   The app-specific password comes from account.apple.com → Sign-In and Security.
+   Enter the app-specific password at the secure prompt. It comes from
+   account.apple.com → Sign-In and Security → App-Specific Passwords.
 4. **Sparkle update key**: build once (`scripts/build.sh`), then
    ```sh
-   ~/Library/Caches/Elyxar-build/spm/artifacts/sparkle/Sparkle/bin/generate_keys
+   "${ELYXAR_BUILD_CACHE:-$HOME/Library/Caches/Elyxar-build}/spm/artifacts/sparkle/Sparkle/bin/generate_keys"
    ```
    This stores the private key in the keychain and prints the public key. Put the public key in
    `Resources/SparklePublicKey.txt` and commit it. Back up the private key
-   (`generate_keys -x <file>`) somewhere safe outside the repo: without it, existing installs
+   (`umask 077; generate_keys -x <file>`) somewhere safe outside the repo: without it, existing installs
    can't verify future updates.
 5. **release.config** names the GitHub repo and the Homebrew tap (already set up).
 
