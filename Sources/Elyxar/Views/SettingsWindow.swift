@@ -125,7 +125,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
             let item = NSToolbarItem(itemIdentifier: id)
             // Inset from the divider like the system's own titles, lined up with the cards below.
             let container = NSStackView(views: [titleLabel])
-            container.edgeInsets = NSEdgeInsets(top: 0, left: 14, bottom: 0, right: 0)
+            container.edgeInsets = NSEdgeInsets(top: 0, left: 15.5, bottom: 0, right: 0)
             item.view = container
             item.isBordered = false
             item.label = ""
@@ -210,6 +210,17 @@ private struct SettingsSidebar: View {
         }
         .scrollBounceBehavior(.always)
         .scrollIndicators(.never)
+        // Rows fade out softly as they scroll up under the window buttons, like a system sidebar.
+        .mask {
+            GeometryReader { geo in
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: max(geo.safeAreaInsets.top - 6, 0))
+                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
+                    Color.black
+                }
+            }
+            .ignoresSafeArea()
+        }
         .safeAreaInset(edge: .bottom, spacing: 0) {
             SidebarRow(pane: .about, selected: nav.pane == .about) { nav.pane = $0 }
                 .padding(.horizontal, 10)
@@ -289,8 +300,7 @@ private struct SettingsPage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) { content }
-                .frame(maxWidth: 720) // wide windows keep a readable column, centred
-                .padding(.horizontal, 24)
+                .padding(.horizontal, 20) // the pane title in the toolbar lines up with this edge
                 .padding(.top, 8)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
