@@ -188,8 +188,14 @@ final class AppModel: ObservableObject {
             adjusted.elapsed = old.position()
             adjusted.sampledAt = Date()
         }
-        playback = adjusted
         let sameSong = previous.map { $0.title == new.track.title && $0.artist == new.track.artist } ?? false
+        if !sameSong, let old = playback, old.position() > 3, abs(new.elapsed - old.position()) < 1.5 {
+            // A new song arriving with the previous song's position (players send the title first):
+            // start from 0 until the real position comes in, instead of jumping deep into the lyrics.
+            adjusted.elapsed = 0
+            adjusted.sampledAt = Date()
+        }
+        playback = adjusted
         if !sameSong {
             currentTrack = new.track
             trackChanged(new.track)
@@ -542,6 +548,29 @@ final class AppModel: ObservableObject {
             alert.informativeText = "Elyxar understands LRC, enhanced LRC, TTML, SRT and plain text files."
             alert.alertStyle = .warning
             alert.runModal()
+        }
+    }
+
+    /// Saves the current lyrics as a file (enhanced LRC, or text when unsynced), e.g. to reuse them
+    /// for a version Elyxar can't find, or to edit them.
+    func exportLyricsFile() {
+        guard let lyrics, !lyricsAreStale, !lyrics.isEmpty else { NSSound.beep(); return }
+        let file = LyricsExporter.fileContents(lyrics, track: currentTrack)
+        let panel = NSSavePanel()
+        let base = [currentTrack?.artist, currentTrack?.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " - ")
+        panel.nameFieldStringValue = (base.isEmpty ? "Lyrics" : base.replacingOccurrences(of: "/", with: "-")) + "." + file.fileExtension
+        if let type = UTType(filenameExtension: file.fileExtension) { panel.allowedContentTypes = [type] }
+        panel.message = "Save the lyrics shown for this song"
+        panel.prompt = "Save"
+        let write: (URL) -> Void = { url in
+            do { try file.text.write(to: url, atomically: true, encoding: .utf8) } catch { NSSound.beep() }
+        }
+        if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) {
+            panel.beginSheetModal(for: window) { response in
+                if response == .OK, let url = panel.url { write(url) }
+            }
+        } else if panel.runModal() == .OK, let url = panel.url {
+            write(url)
         }
     }
 

@@ -219,3 +219,61 @@ enum PlainEntry: Equatable {
         return entries
     }
 }
+
+/// Writes lyrics back out as a file: enhanced LRC (word timing, duet voices, backing vocals) when synced,
+/// plain text otherwise. Re-importing the file gives exactly the same lyrics.
+enum LyricsExporter {
+    static func lrc(_ lyrics: Lyrics, track: TrackInfo?) -> String {
+        var out: [String] = []
+        if let track {
+            if !track.title.isEmpty { out.append("[ti:\(track.title)]") }
+            if !track.artist.isEmpty { out.append("[ar:\(track.artist)]") }
+            if !track.album.isEmpty { out.append("[al:\(track.album)]") }
+            if track.duration > 0 { out.append("[length:\(stamp(track.duration))]") }
+        }
+        out.append("[by:Elyxar (\(lyrics.sourceName))]")
+        let duet = lyrics.hasDuet
+        for (index, line) in lyrics.lines.enumerated() {
+            var body = ""
+            if duet {
+                switch line.voice {
+                case .primary: body += "v1: "
+                case .secondary: body += "v2: "
+                case .together: body += "v3: "
+                }
+            }
+            body += line.hasWords ? words(line.words) : line.text
+            out.append("[\(stamp(line.start))]\(body)")
+            if let background = line.background {
+                out.append("[bg: \(line.backgroundWords.isEmpty ? background : words(line.backgroundWords))]")
+            }
+            // A clear end marker where the music pauses, so breaks survive the round trip.
+            let next = index + 1 < lyrics.lines.count ? lyrics.lines[index + 1].start : nil
+            if next.map({ $0 - line.end >= LyricsRow.minimumGap }) ?? true {
+                out.append("[\(stamp(line.end))]")
+            }
+        }
+        return out.joined(separator: "\n") + "\n"
+    }
+
+    static func fileContents(_ lyrics: Lyrics, track: TrackInfo?) -> (text: String, fileExtension: String) {
+        if lyrics.isSynced { return (lrc(lyrics, track: track), "lrc") }
+        return ((lyrics.plain ?? "") + "\n", "txt")
+    }
+
+    private static func words(_ words: [LyricWord]) -> String {
+        var s = ""
+        for (i, word) in words.enumerated() {
+            s += "<\(stamp(word.start))>\(word.text)"
+            let nextStart = i + 1 < words.count ? words[i + 1].start : nil
+            if nextStart.map({ abs($0 - word.end) > 0.02 }) ?? true { s += "<\(stamp(word.end))>" }
+        }
+        return s
+    }
+
+    static func stamp(_ t: Double) -> String {
+        let t = max(t, 0)
+        let minutes = Int(t / 60)
+        return String(format: "%02d:%05.2f", minutes, t - Double(minutes) * 60)
+    }
+}

@@ -133,6 +133,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     @objc private func openSettings() { showSettings() }
     @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
     @objc private func importLyrics() { AppModel.shared.importLyricsFile() }
+    @objc private func exportLyrics() { AppModel.shared.exportLyricsFile() }
     @objc private func togglePlay() { AppModel.shared.togglePlayPause() }
     @objc private func toggleKaraoke() {
         Settings.shared.displayMode = Settings.shared.displayMode == .karaoke ? .scroll : .karaoke
@@ -172,6 +173,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let fileMenu = NSMenu(title: "File")
         fileMenu.addItem(item("Import Lyrics File…", #selector(importLyrics), "o"))
+        fileMenu.addItem(item("Save Lyrics File…", #selector(exportLyrics), "s"))
         fileMenu.addItem(.separator())
         let close = NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileMenu.addItem(close)

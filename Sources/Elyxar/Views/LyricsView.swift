@@ -64,6 +64,7 @@ struct SyncedLyricsView: View {
     /// You scrolled back (to lines already sung): don't pull you away, wait for Resync.
     @State private var scrolledBack = false
     @State private var lastSize: CGSize?
+    @State private var appearedAt = Date()
 
     private var wordMode: Bool { lyrics.hasWordTiming && settings.syncMode == .word }
     /// Reading line as a fraction of the usable height.
@@ -99,10 +100,15 @@ struct SyncedLyricsView: View {
                 #endif
                 .onAppear {
                     installScrollMonitor()
-                    // Position first (after the lazy layout exists), then fade in: no visible jump.
+                    appearedAt = Date()
+                    // Position first (after the lazy layout exists), again once the real line heights are
+                    // known, then fade in: no visible jump.
                     DispatchQueue.main.async {
                         scroll(proxy, size: geo.size, animated: false)
-                        DispatchQueue.main.async { withAnimation(.easeOut(duration: 0.35)) { positioned = true } }
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) {
+                            scroll(proxy, size: lastSize ?? geo.size, animated: false)
+                            withAnimation(.easeOut(duration: 0.35)) { positioned = true }
+                        }
                     }
                 }
                 .onDisappear { removeScrollMonitor() }
@@ -119,7 +125,10 @@ struct SyncedLyricsView: View {
                         if case .gap = model.rows[old.row] { return true }
                         return false
                     }()
-                    scroll(proxy, size: geo.size, animated: !windowState.isLiveResizing, gentle: fromGap)
+                    // Right after the lyrics appear (song start, players settling their position): jump, don't glide,
+                    // so there's no scrolling down and back up while things settle.
+                    let settling = Date().timeIntervalSince(appearedAt) < 1.2
+                    scroll(proxy, size: geo.size, animated: !windowState.isLiveResizing && !settling, gentle: fromGap)
                 }
                 .onChange(of: geo.size, initial: true) { _, size in lastSize = size; scroll(proxy, size: size, animated: false) }
                 .onChange(of: model.following) { _, following in if following { scrolledBack = false } }

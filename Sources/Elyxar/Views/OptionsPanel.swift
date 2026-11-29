@@ -147,6 +147,8 @@ struct OptionsPanel: View {
             HStack(spacing: 8) {
                 Menu {
                     Button("Import Lyrics File…") { model.importLyricsFile() }
+                    Button("Save Lyrics File…") { model.exportLyricsFile() }
+                        .disabled(model.lyrics == nil || model.lyricsAreStale)
                     if model.hasLocalFile { Button("Remove Local File", role: .destructive) { model.removeLocalFile() } }
                     Button("Search Again") { model.retryLookup() }
                 } label: {
@@ -203,6 +205,8 @@ struct ElyxarMenuItems: View {
         Button("Identify with Shazam") { ShazamIdentifier.shared.identify() }
         Divider()
         Button("Import Lyrics File…") { model.importLyricsFile() }
+        Button("Save Lyrics File…") { model.exportLyricsFile() }
+            .disabled(model.lyrics == nil || model.lyricsAreStale)
         if model.hasLocalFile { Button("Remove Local File") { model.removeLocalFile() } }
         Button("Search Again") { model.retryLookup() }
         Divider()
