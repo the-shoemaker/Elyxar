@@ -71,13 +71,17 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
         sidebarHost.sizingOptions = []
         let sidebar = NSSplitViewItem(viewController: SidebarMaterialController(content: sidebarHost))
         sidebar.canCollapse = true
+        sidebar.allowsFullHeightLayout = true   // the sidebar runs up behind the toolbar, no band over it
+        sidebar.titlebarSeparatorStyle = .none  // the toolbar's hairline only spans the pane
         sidebar.holdingPriority = .init(260)
         sidebar.minimumThickness = 210
         sidebar.maximumThickness = 210
         let detailHost = NSHostingController(rootView: SettingsDetail())
         detailHost.sizingOptions = []
         split.addSplitViewItem(sidebar)
-        split.addSplitViewItem(NSSplitViewItem(viewController: detailHost))
+        let detail = NSSplitViewItem(viewController: detailHost)
+        detail.titlebarSeparatorStyle = .line
+        split.addSplitViewItem(detail)
 
         let window = NSWindow(contentViewController: split)
         window.styleMask = [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView]
@@ -212,12 +216,11 @@ private struct SettingsSidebar: View {
         .scrollIndicators(.never)
         // Rows fade out softly as they scroll up under the window buttons, like a system sidebar.
         .mask {
-            GeometryReader { geo in
-                VStack(spacing: 0) {
-                    Color.clear.frame(height: max(geo.safeAreaInsets.top - 6, 0))
-                    LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 18)
-                    Color.black
-                }
+            // Measured from the window's top edge: hidden behind the toolbar (52 pt), soft fade just below it.
+            VStack(spacing: 0) {
+                Color.clear.frame(height: 38)
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                Color.black
             }
             .ignoresSafeArea()
         }
