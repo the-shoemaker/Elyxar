@@ -51,7 +51,7 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     private var titleWatch: Any?
 
     init() {
-        let split = NSSplitViewController()
+        let split = SettingsSplitViewController()
         let sidebarHost = NSHostingController(rootView: SettingsSidebar())
         sidebarHost.sizingOptions = []
         let sidebar = NSSplitViewItem(sidebarWithViewController: sidebarHost)
@@ -92,6 +92,22 @@ final class SettingsWindowController: NSWindowController, NSToolbarDelegate {
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, .toggleSidebar, .sidebarTrackingSeparator] }
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { [.flexibleSpace, .toggleSidebar, .sidebarTrackingSeparator] }
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? { nil }
+}
+
+/// Collapses and expands the sidebar without animation. While the sidebar animates open, its part of the
+/// toolbar is briefly too narrow for the spacer and the sidebar button, so AppKit flashes the overflow chevron.
+private final class SettingsSplitViewController: NSSplitViewController {
+    override func toggleSidebar(_ sender: Any?) {
+        guard let sidebar = splitViewItems.first(where: { $0.behavior == .sidebar }) else {
+            super.toggleSidebar(sender)
+            return
+        }
+        NSAnimationContext.runAnimationGroup { context in
+            context.duration = 0
+            context.allowsImplicitAnimation = false
+            sidebar.isCollapsed.toggle()
+        }
+    }
 }
 
 /// The sidebar: items start right under the toolbar, About sits at the bottom.
