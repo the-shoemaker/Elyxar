@@ -27,7 +27,12 @@ struct RootView: View {
     var body: some View {
         GeometryReader { geo in
             let chrome = chrome(for: geo.size)
-            let panelWidth = min(max(geo.size.width * 0.34, 260), 380)
+            // The player panel hugs its artwork: no wide empty gap between the cover and the lyrics.
+            let panelWidth: CGFloat = {
+                let base = min(max(geo.size.width * 0.34, 260), 380)
+                let art = min(base - 56, geo.size.height * 0.46, geo.size.height - 240)
+                return settings.showArtwork && art >= 72 ? max(min(base, art + 56), 220) : base
+            }()
             let lyricsSize = CGSize(width: chrome == .side ? geo.size.width - panelWidth : geo.size.width, height: geo.size.height)
             let layout = layoutFor(lyricsSize, chrome: chrome)
             let radius: CGFloat = windowState.isFullScreen ? 0 : 16
@@ -151,15 +156,15 @@ struct RootView: View {
                 font = min(font, size.width * 0.085)
             } else {
                 // Karaoke shows only two lines, so they can be much bigger.
-                font = karaoke ? min(size.width * 0.07, size.height * 0.11) : min(size.width * 0.062, size.height * 0.072)
-                font = min(max(font, 15), karaoke ? 84 : 56)
+                font = karaoke ? min(size.width * 0.07, size.height * 0.11) : min(size.width * 0.07, size.height * 0.082)
+                font = min(max(font, 15), karaoke ? 84 : 60)
             }
         } else {
             font = settings.effectiveTextSize
         }
         let top: CGFloat = compact ? 6 : 34
         let bottom: CGFloat = chrome == .side ? 24 : (compact ? 6 : 18)
-        let pad = chrome == .side ? min(max(size.width * 0.06, 20), 56) : min(max(size.width * 0.07, 16), 72)
+        let pad = chrome == .side ? min(max(size.width * 0.045, 18), 36) : min(max(size.width * 0.07, 16), 72)
         return LyricsLayout(fontSize: font, topInset: top, bottomInset: bottom, horizontalPadding: compact ? 14 : pad,
                             textShadow: opacity < 0.6 ? 0.55 * (1 - opacity) : 0)
     }
@@ -560,6 +565,7 @@ struct SidePlayerView: View {
             let art = min(width - 56, height * 0.46, room)
             let showArt = settings.showArtwork && art >= 72
             let column = showArt ? art : min(width - 56, 300)
+            // (The panel's width is art + 56 when the artwork sets the size: 28 pt on each side.)
             VStack(alignment: .leading, spacing: 16) {
                 Spacer(minLength: 34)
                 if showArt {

@@ -76,7 +76,7 @@ final class Settings: ObservableObject {
             "displayMode": DisplayMode.scroll.rawValue,
             "alignment": LyricsAlignment.center.rawValue,
             "autoTextSize": true,
-            "textSize": 30.0,
+            "textSize": 34.0,
             "backgroundOpacity": 1.0,
             "alwaysOnTop": false,
             "widgetOnTop": true,

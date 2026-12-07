@@ -298,9 +298,41 @@ final class AppModel: ObservableObject {
                     }
                     self.lastLookupKey = track.storageKey + "|done"
                     self.lookupTask = nil
+                    self.scheduleQuietRetry(for: track, attempt: 0)
                 }
             }
         }
+    }
+
+    private var quietRetry: DispatchWorkItem?
+
+    /// A miss can be a network hiccup (or a source that was slow to answer). While the same song plays,
+    /// search again a few times in the background; the "not found" card stays until lyrics turn up.
+    private func scheduleQuietRetry(for track: TrackInfo, attempt: Int) {
+        quietRetry?.cancel()
+        let delays: [Double] = [4, 15, 45]
+        guard attempt < delays.count else { return }
+        let work = DispatchWorkItem { [weak self] in
+            guard let self, self.currentTrack?.storageKey == track.storageKey, self.state == .notFound || self.state == .loading,
+                  self.lookupTask == nil, let current = self.currentTrack else { return }
+            Task { [weak self] in
+                let result = await LyricsProvider.shared.lyrics(for: current, bypassCache: true)
+                await MainActor.run {
+                    guard let self, self.currentTrack?.storageKey == track.storageKey, self.lookupTask == nil,
+                          self.state == .notFound || self.state == .loading else { return }
+                    if let result {
+                        self.lyrics = result
+                        self.lyricsKey = current.storageKey
+                        self.state = .found
+                        self.updateActiveIndex()
+                    } else {
+                        self.scheduleQuietRetry(for: track, attempt: attempt + 1)
+                    }
+                }
+            }
+        }
+        quietRetry = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delays[attempt], execute: work)
     }
 
     func retryLookup() {

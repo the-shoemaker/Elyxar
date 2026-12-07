@@ -134,7 +134,7 @@ struct SyncedLyricsView: View {
                 .onChange(of: model.following) { _, following in if following { scrolledBack = false } }
             }
         }
-        .mask(EdgeFadeMask(topClear: layout.topInset, topFade: layout.fontSize * 2.2, bottomClear: layout.bottomInset, bottomFade: layout.fontSize * 2.6))
+        .mask(EdgeFadeMask(topClear: layout.topInset, topFade: layout.fontSize * 2.6, bottomClear: layout.bottomInset * 0.5, bottomFade: layout.fontSize * 4))
         .opacity(positioned ? 1 : 0)
     }
 
@@ -193,20 +193,38 @@ struct SyncedLyricsView: View {
                           alignment: lineAlignment(line, lyrics: lyrics, settings: settings), textShadow: layout.textShadow,
                           duetInset: lyrics.hasDuet ? layout.fontSize * 2.4 : 0)
                 .modifier(LineHover(baseOpacity: rowOpacity(distance: distance), isActive: isActive, enabled: true))
+                .blur(radius: rowBlur(distance: distance))
                 .animation(isActive ? .easeOut(duration: 0.3) : .easeInOut(duration: 1.1), value: isActive)
+                .animation(.easeInOut(duration: 0.9), value: distance)
+                .animation(.easeInOut(duration: 0.5), value: model.following)
                 .onTapGesture { model.seek(toLine: line.id) }
         case .gap(_, let start, let end):
             // Always laid out (dim when inactive), so nothing pops in and pushes lines around.
             GapView(start: start, end: end, isActive: isActive, fontSize: layout.fontSize, alignment: settings.alignment)
                 .opacity(rowOpacity(distance: distance))
+                .blur(radius: rowBlur(distance: distance))
                 .animation(isActive ? .easeOut(duration: 0.3) : .easeInOut(duration: 1.1), value: isActive)
+                .animation(.easeInOut(duration: 0.9), value: distance)
+                .animation(.easeInOut(duration: 0.5), value: model.following)
         }
     }
 
     private func rowOpacity(distance: Int) -> Double {
         // During instrumental breaks the next line is shown brighter so you can get ready.
         if distance == 0 { return 1 }
-        return distance == 1 ? (model.activeRowIsGap ? 0.62 : 0.3) : 0.3
+        if distance == 1 && model.activeRowIsGap { return 0.62 }
+        // While you look around, every line is equally readable.
+        guard model.following else { return 0.36 }
+        // Lines further from the one being sung step down gently, so the edges fade instead of stopping.
+        let steps = Double(min(abs(distance), 5) - 1)
+        return 0.36 * pow(0.78, steps)
+    }
+
+    /// A soft depth blur that grows with the distance from the line being sung (none while you scroll).
+    private func rowBlur(distance: Int) -> CGFloat {
+        guard model.following, abs(distance) >= 2 else { return 0 }
+        let steps = CGFloat(min(abs(distance), 6) - 1)
+        return min(steps * 1.1, 4.5) * layout.fontSize / 32
     }
 
     // MARK: Manual scrolling
