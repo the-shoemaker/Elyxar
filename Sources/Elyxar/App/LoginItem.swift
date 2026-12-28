@@ -30,7 +30,7 @@ final class LoginItem: ObservableObject {
         do {
             if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() }
         } catch {
-            problem = "macOS didn’t allow the change."
+            problem = String(localized: "macOS didn’t allow the change.")
         }
         refresh()
         if needsApproval { problem = nil }

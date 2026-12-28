@@ -1,6 +1,6 @@
 [
-  { "version": "1.1.0", "date": "2026-12-28", "headline": "Every version at a glance" },
-  { "version": "1.0.1", "date": "2026-12-28", "headline": "Softer lyrics" },
-  { "version": "1.0.0", "date": "2026-11-29", "headline": "A proper Settings window" },
-  { "version": "0.1.0", "date": "2026-11-29", "headline": "The first one" }
+  { "version": "1.1.0", "date": "2026-12-28", "headline": { "en": "Every version at a glance", "de": "Alle Versionen auf einen Blick" } },
+  { "version": "1.0.1", "date": "2026-12-28", "headline": { "en": "Softer lyrics", "de": "Weichere Songtexte" } },
+  { "version": "1.0.0", "date": "2026-11-29", "headline": { "en": "A proper Settings window", "de": "Ein richtiges Einstellungsfenster" } },
+  { "version": "0.1.0", "date": "2026-11-29", "headline": { "en": "The first one", "de": "Die erste" } }
 ]

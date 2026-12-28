@@ -21,7 +21,7 @@ final class ShazamIdentifier: NSObject, ObservableObject {
         guard !isListening else { stop(status: nil); return }
         Permissions.shared.refresh()
         if Permissions.shared.states[.audio] == .denied {
-            status = "Not identified: system audio access is off"
+            status = String(localized: "Not identified: system audio access is off")
             return
         }
         let session = SHSession()
@@ -35,13 +35,13 @@ final class ShazamIdentifier: NSObject, ObservableObject {
             self.capture = capture
         } catch {
             if Permissions.shared.states[.audio] != .granted { Permissions.shared.request(.audio) }
-            status = "Not identified: allow System Audio Recording first"
+            status = String(localized: "Not identified: allow System Audio Recording first")
             self.session = nil
             return
         }
         isListening = true
-        status = "Listening…"
-        let work = DispatchWorkItem { [weak self] in self?.stop(status: "Not identified: no match found") }
+        status = String(localized: "Listening…")
+        let work = DispatchWorkItem { [weak self] in self?.stop(status: String(localized: "Not identified: no match found")) }
         timeout = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 15, execute: work)
     }
@@ -58,7 +58,7 @@ final class ShazamIdentifier: NSObject, ObservableObject {
 
     fileprivate func found(title: String, artist: String, offset: TimeInterval, artwork: URL?) {
         guard isListening else { return }
-        stop(status: "Identified: \(title)")
+        stop(status: String(localized: "Identified: \(title)"))
         AppModel.shared.applyShazamMatch(title: title, artist: artist, position: offset, artworkURL: artwork)
     }
 }
@@ -78,7 +78,7 @@ extension ShazamIdentifier: SHSessionDelegate {
         guard let error else { return } // no match yet: keep listening until the timeout
         let message = (error as NSError).localizedDescription
         DispatchQueue.main.async {
-            ShazamIdentifier.shared.stop(status: "Not identified: \(message)")
+            ShazamIdentifier.shared.stop(status: String(localized: "Not identified: \(message)"))
         }
     }
 }

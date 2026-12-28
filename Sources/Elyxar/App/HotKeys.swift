@@ -7,26 +7,14 @@ enum HotKeyAction: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .togglePin: "Pin on Top"
-        case .toggleClickThrough: "Click-Through"
-        case .toggleWidget: "Widget Mode"
-        case .playPause: "Play / Pause"
-        case .resync: "Resync Lyrics"
-        case .timing: "Show Timing Control"
-        case .previousLine: "Previous Line"
-        case .nextLine: "Next Line"
-        }
-    }
-    var symbol: String {
-        switch self {
-        case .togglePin: "pin"
-        case .toggleClickThrough: "cursorarrow.slash"
-        case .toggleWidget: "rectangle.inset.topleft.filled"
-        case .playPause: "playpause"
-        case .resync: "arrow.triangle.2.circlepath"
-        case .timing: "plusminus"
-        case .previousLine: "arrow.up"
-        case .nextLine: "arrow.down"
+        case .togglePin: String(localized: "Pin on Top")
+        case .toggleClickThrough: String(localized: "Click-Through")
+        case .toggleWidget: String(localized: "Widget Mode")
+        case .playPause: String(localized: "Play / Pause")
+        case .resync: String(localized: "Resync Lyrics")
+        case .timing: String(localized: "Show Timing Control")
+        case .previousLine: String(localized: "Previous Line")
+        case .nextLine: String(localized: "Next Line")
         }
     }
     /// Toggles that can switch back by themselves ("hold for 5 seconds"), and the timing control's display time.
@@ -84,7 +72,7 @@ struct Shortcut: Codable, Equatable {
     }
 
     static func keyName(_ code: UInt32) -> String {
-        let special: [Int: String] = [kVK_Space: "Space", kVK_Return: "↩", kVK_Escape: "Esc", kVK_Delete: "⌫", kVK_Tab: "⇥",
+        let special: [Int: String] = [kVK_Space: String(localized: "Space"), kVK_Return: "↩", kVK_Escape: "Esc", kVK_Delete: "⌫", kVK_Tab: "⇥",
                                       kVK_LeftArrow: "←", kVK_RightArrow: "→", kVK_UpArrow: "↑", kVK_DownArrow: "↓",
                                       kVK_F1: "F1", kVK_F2: "F2", kVK_F3: "F3", kVK_F4: "F4", kVK_F5: "F5", kVK_F6: "F6",
                                       kVK_F7: "F7", kVK_F8: "F8", kVK_F9: "F9", kVK_F10: "F10", kVK_F11: "F11", kVK_F12: "F12"]
@@ -275,9 +263,9 @@ struct ShortcutRecorder: View {
         if recording {
             if let pending { return pending.display }
             let mods = Shortcut.modifierSymbols(liveModifiers)
-            return mods.isEmpty ? "Type shortcut…" : mods + "…"
+            return mods.isEmpty ? String(localized: "Type shortcut…") : mods + "…"
         }
-        return current?.display ?? "None"
+        return current?.display ?? String(localized: "None")
     }
 
     private var labelColor: Color {
@@ -289,7 +277,7 @@ struct ShortcutRecorder: View {
         recording = true
         pending = nil
         liveModifiers = 0
-        hint = "↩ save · esc cancel"
+        hint = String(localized: "↩ save · esc cancel")
         center.suspend()
         monitor = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .flagsChanged, .leftMouseDown]) { event in
             switch event.type {
@@ -310,16 +298,16 @@ struct ShortcutRecorder: View {
             let isFunctionKey = [kVK_F1, kVK_F2, kVK_F3, kVK_F4, kVK_F5, kVK_F6, kVK_F7, kVK_F8, kVK_F9, kVK_F10,
                                  kVK_F11, kVK_F12, kVK_F13, kVK_F14, kVK_F15, kVK_F16, kVK_F17, kVK_F18, kVK_F19].contains(Int(code))
             guard mods & UInt32(cmdKey | controlKey | optionKey) != 0 || isFunctionKey else {
-                hint = "Add ⌘, ⌃ or ⌥"
+                hint = String(localized: "Add ⌘, ⌃ or ⌥")
                 NSSound.beep()
                 return nil
             }
             let candidate = Shortcut(keyCode: code, modifiers: mods)
             pending = candidate
             if let other = center.owner(of: candidate, except: action) {
-                hint = "Used by \(other.title) · ↩ to move it here"
+                hint = String(localized: "Used by \(other.title) · ↩ to move it here")
             } else {
-                hint = "↩ save · esc cancel"
+                hint = String(localized: "↩ save · esc cancel")
             }
             return nil
         }

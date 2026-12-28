@@ -19,7 +19,9 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate {
     }
     @Published private(set) var lastCheck: Date?
     /// The version waiting to be installed, if a check found one.
-    @Published private(set) var available: String?
+    @Published private(set) var available: String? {
+        didSet { SettingsWindow.nav.dots = available == nil ? [] : ["about"] } // the dot on About in the settings
+    }
 
     var isAvailable: Bool { controller != nil }
 
@@ -48,8 +50,8 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate {
             controller.checkForUpdates(nil)
         } else {
             let alert = NSAlert()
-            alert.messageText = "Updates aren’t set up in this build"
-            alert.informativeText = "Download Elyxar from its GitHub releases to get updates."
+            alert.messageText = String(localized: "Updates aren’t set up in this build")
+            alert.informativeText = String(localized: "Download Elyxar from its GitHub releases to get updates.")
             alert.runModal()
         }
     }

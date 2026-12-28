@@ -34,33 +34,11 @@ final class AudioSync {
 
     static func openSettings(for permission: Permission) {
         Permissions.shared.openSettings(permission == .speech ? .speech : .audio)
-        return
-        let anchor = permission == .speech ? "Privacy_SpeechRecognition" : "Privacy_AudioCapture"
-        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?\(anchor)") {
-            NSWorkspace.shared.open(url)
-        }
     }
 
     /// Asks for both permissions up front so Elyxar shows up in System Settings.
     func requestPermissions() {
         Permissions.shared.requestAll()
-        return
-        SFSpeechRecognizer.requestAuthorization { status in
-            DispatchQueue.main.async {
-                if status != .authorized {
-                    self.missingPermission = .speech
-                    self.model.autoSyncStatus = "Not synced: speech recognition is off"
-                    return
-                }
-                // Creating a tap + starting it triggers the System Audio Recording prompt.
-                if let probe = try? SystemAudioCapture(handler: { _ in }) {
-                    try? probe.start()
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { probe.stop() }
-                }
-                self.missingPermission = nil
-                self.model.objectWillChange.send()
-            }
-        }
     }
 
     func trackChanged() {
@@ -83,7 +61,7 @@ final class AudioSync {
             if TrackMemory.shared.hasSongOffset(for: track) { return }
         }
         guard let lyrics = model.lyrics, lyrics.isSynced, let playback = model.playback else {
-            if !automatic { model.autoSyncStatus = "Not synced: lyrics have no timing" }
+            if !automatic { model.autoSyncStatus = String(localized: "Not synced: lyrics have no timing") }
             return
         }
         guard playback.isPlaying else {
@@ -92,14 +70,14 @@ final class AudioSync {
                 let work = DispatchWorkItem { [weak self] in self?.start(automatic: true) }
                 pendingStart = work
                 DispatchQueue.main.asyncAfter(deadline: .now() + 3, execute: work)
-            } else { model.autoSyncStatus = "Not synced: play the song first" }
+            } else { model.autoSyncStatus = String(localized: "Not synced: play the song first") }
             return
         }
         SFSpeechRecognizer.requestAuthorization { status in
             DispatchQueue.main.async {
                 guard status == .authorized else {
                     self.missingPermission = .speech
-                    self.model.autoSyncStatus = "Not synced: speech recognition is off"
+                    self.model.autoSyncStatus = String(localized: "Not synced: speech recognition is off")
                     return
                 }
                 self.begin(lyrics: lyrics, track: playback.track)
@@ -110,7 +88,7 @@ final class AudioSync {
     private func begin(lyrics: Lyrics, track: TrackInfo) {
         let locale = Self.locale(for: lyrics)
         guard let recognizer = SFSpeechRecognizer(locale: locale) ?? SFSpeechRecognizer(), recognizer.isAvailable else {
-            model.autoSyncStatus = "Not synced: speech recognition unavailable"
+            model.autoSyncStatus = String(localized: "Not synced: speech recognition unavailable")
             return
         }
         self.recognizer = recognizer
@@ -129,7 +107,7 @@ final class AudioSync {
                 self.model.listenProgress = min(1 - exp(-3 * x), 0.97)
             }
         }
-        model.autoSyncStatus = "Listening…"
+        model.autoSyncStatus = String(localized: "Listening…")
         do {
             let capture = try SystemAudioCapture { [weak self] buffer in
                 // Audio thread -> recognizer request (thread-safe append).
@@ -139,7 +117,7 @@ final class AudioSync {
             try capture.start()
         } catch {
             missingPermission = .audio
-            stop(status: "Not synced: system audio access is off")
+            stop(status: String(localized: "Not synced: system audio access is off"))
             return
         }
         heardSignal = false
@@ -213,7 +191,7 @@ final class AudioSync {
         guard sessionTrack == model.track?.storageKey, model.isPlaying else { stop(status: nil); return }
         if let offset = Self.consensus(deltas) {
             model.applyAutoOffset(offset)
-            stop(status: String(format: "Synced: %+.2fs", -offset))
+            stop(status: String(localized: "Synced: \(Seconds.text(-offset, digits: 2))"), fineTune: true)
             return
         }
         startChunk()
@@ -223,16 +201,17 @@ final class AudioSync {
         if !heardSignal {
             // Silence while playing almost always means the permission was denied.
             missingPermission = .audio
-            stop(status: "Not synced: no audio received")
+            stop(status: String(localized: "Not synced: no audio received"))
             return
         }
-        stop(status: deltas.isEmpty ? "Not synced: no vocals heard" : "Not synced: not confident enough")
+        stop(status: deltas.isEmpty ? String(localized: "Not synced: no vocals heard") : String(localized: "Not synced: not confident enough"), fineTune: true)
     }
 
     private var listenStarted: Date?
     private var progressTimer: Timer?
 
-    func stop(status: String?) {
+    /// `fineTune`: it listened to the end, synced or not, so the quick timing control is offered.
+    func stop(status: String?, fineTune: Bool = false) {
         progressTimer?.invalidate()
         progressTimer = nil
         listenStarted = nil
@@ -249,10 +228,7 @@ final class AudioSync {
         isListening = false
         if let status {
             model.autoSyncStatus = status
-            // Finished (synced or not): offer the quick timing control so you can fine-tune.
-            if status.hasPrefix("Synced") || status.contains("not confident") || status.contains("no vocals") {
-                model.showOffsetPill(for: 2.5)
-            }
+            if fineTune { model.showOffsetPill(for: 2.5) }
         }
     }
 

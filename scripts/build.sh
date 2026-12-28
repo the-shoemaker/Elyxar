@@ -35,6 +35,28 @@ if [[ -d "$CACHE" ]] && (( $(du -sk "$CACHE" | cut -f1) > 1048576 )); then rm -r
 mkdir -p "$CACHE" "$APP_DIR"
 cd "$ROOT"
 
+source "$ROOT/release.config"
+VERSION="${ELYXAR_VERSION:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")}"
+# The build number is the commit count, like releases. A build from source is then never "older"
+# than the release it was made from, so Sparkle only offers releases with newer commits.
+BUILD_NUMBER="${ELYXAR_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
+# Without the whole history (a downloaded zip, a shallow clone) that number is far too low, and Sparkle would offer an
+# older version as an update. Compared with the newest release; without a connection the build just goes on.
+FEED="https://github.com/$GITHUB_REPO/releases/latest/download/appcast.xml"
+if [[ "$GITHUB_REPO" != OWNER/* ]] && NEWEST="$(curl -fsL --max-time 10 "$FEED" 2>/dev/null)"; then
+  read -r OUT_BUILD OUT_VERSION <<< "$(print -r -- "$NEWEST" | python3 -c '
+import re, sys
+text = sys.stdin.read()
+found = zip(re.findall(r"<sparkle:version>(\d+)<", text), re.findall(r"<sparkle:shortVersionString>([^<]+)<", text))
+print(*max(found, key=lambda one: int(one[0]), default=("0", "0")))')"
+  # An older version built on purpose may have a lower number: there the update is right.
+  if (( BUILD_NUMBER < OUT_BUILD )) && [[ "$(print -l "$VERSION" "$OUT_VERSION" | sort -V | tail -1)" == "$VERSION" ]]; then
+    echo "✗ $VERSION would get build number $BUILD_NUMBER, but $OUT_VERSION is out as build $OUT_BUILD, so it would be offered as an update." >&2
+    echo "  Build from a full git clone, or set ELYXAR_BUILD to a higher number." >&2
+    exit 1
+  fi
+fi
+
 echo "› Compiling app"
 LOG="$CACHE/build.log"
 SWIFT_OPTIONS=(--cache-path "$CACHE/swiftpm-cache" --config-path "$CACHE/swiftpm-config" --security-path "$CACHE/swiftpm-security")
@@ -70,30 +92,29 @@ cp "$ROOT/Resources/Info.plist" "$STAGE/Contents/Info.plist"
 cp "$ROOT/Bridge/bridge.pl" "$STAGE/Contents/Resources/bridge.pl"
 cp "$CACHE/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
 # What every version brought (About page) and the licence texts.
-VERSION="${ELYXAR_VERSION:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")}"
-[[ -f "$ROOT/release-notes/$VERSION.md" ]] && grep -q "\"$VERSION\"" "$ROOT/release-notes/index.json" \
-  || { echo "✗ Version $VERSION needs release-notes/$VERSION.md and an entry in release-notes/index.json" >&2; exit 1; }
+[[ -f "$ROOT/release-notes/$VERSION.md" && -f "$ROOT/release-notes/de/$VERSION.md" ]] && grep -q "\"$VERSION\"" "$ROOT/release-notes/index.json" \
+  || { echo "✗ Version $VERSION needs release-notes/$VERSION.md, release-notes/de/$VERSION.md and an entry in release-notes/index.json" >&2; exit 1; }
 mkdir -p "$STAGE/Contents/Resources/ReleaseNotes"
 cp "$ROOT"/release-notes/*.md "$ROOT/release-notes/index.json" "$STAGE/Contents/Resources/ReleaseNotes/"
+ditto "$ROOT/release-notes/de" "$STAGE/Contents/Resources/ReleaseNotes/de"
 ditto "$ROOT/Resources/Licences" "$STAGE/Contents/Resources/Licences"
+# English and German texts.
+for language in en de; do ditto "$ROOT/Resources/$language.lproj" "$STAGE/Contents/Resources/$language.lproj"; done
 if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then cp "$ROOT/Resources/AppIcon.icns" "$STAGE/Contents/Resources/"; fi
 
 # Sparkle (updates). Elyxar isn't sandboxed, so Sparkle's XPC services aren't needed.
 mkdir -p "$STAGE/Contents/Frameworks"
 ditto "$CACHE/spm/release/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
 rm -rf "$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$STAGE/Contents/Frameworks/Sparkle.framework/XPCServices"
+"$ROOT/scripts/sparkle-words" "$STAGE/Contents/Frameworks/Sparkle.framework"
 
 # Version, update feed and update key go into Info.plist at build time.
-source "$ROOT/release.config"
 PLIST="$STAGE/Contents/Info.plist"
 PB=/usr/libexec/PlistBuddy
 [[ -n "${ELYXAR_VERSION:-}" ]] && $PB -c "Set :CFBundleShortVersionString $ELYXAR_VERSION" "$PLIST"
-# The build number is the commit count, like releases. A build from source is then never "older"
-# than the release it was made from, so Sparkle only offers releases with newer commits.
-BUILD_NUMBER="${ELYXAR_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null || echo 1)}"
 $PB -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
 if [[ "$GITHUB_REPO" != OWNER/* ]]; then
-  $PB -c "Add :SUFeedURL string https://github.com/$GITHUB_REPO/releases/latest/download/appcast.xml" "$PLIST"
+  $PB -c "Add :SUFeedURL string $FEED" "$PLIST"
 fi
 if [[ -s "$ROOT/Resources/SparklePublicKey.txt" ]]; then
   $PB -c "Add :SUPublicEDKey string $(tr -d '[:space:]' < "$ROOT/Resources/SparklePublicKey.txt")" "$PLIST"

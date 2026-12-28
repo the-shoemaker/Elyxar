@@ -48,12 +48,19 @@ struct ElyxarSlider: View {
     }
 }
 
+/// "+0.30 s", the way your region writes numbers.
+enum Seconds {
+    static func text(_ value: Double, digits: Int = 1) -> String {
+        value.formatted(.number.precision(.fractionLength(digits)).sign(strategy: .always())) + " s"
+    }
+}
+
 /// Round icon button used in the header and transport.
 struct IconButton: View {
     let symbol: String
     var size: CGFloat = 13
     var active = false
-    var help: String = ""
+    let help: LocalizedStringResource
     let action: () -> Void
     @State private var hovering = false
 
@@ -67,7 +74,7 @@ struct IconButton: View {
                 .contentShape(Circle())
         }
         .buttonStyle(.plain)
-        .help(help)
+        .help(Text(help))
         .onHover { hovering = $0 }
         .animation(.easeOut(duration: 0.12), value: hovering)
     }
@@ -75,7 +82,7 @@ struct IconButton: View {
 
 /// Pill-shaped text button.
 struct PillButton: View {
-    let title: String
+    let title: LocalizedStringResource
     var symbol: String?
     var prominent = false
     let action: () -> Void
@@ -133,7 +140,7 @@ struct Segmented<Value: Hashable>: View {
 #if os(macOS)
 /// Toggle row with an SF Symbol.
 struct OptionToggle: View {
-    let title: String
+    let title: LocalizedStringResource
     let symbol: String
     @Binding var isOn: Bool
     var shortcut: HotKeyAction?
@@ -162,7 +169,7 @@ struct OptionToggle: View {
 #endif
 
 struct SectionLabel: View {
-    let title: String
+    let title: LocalizedStringResource
     var body: some View {
         Text(title)
             .font(.system(size: 12, weight: .semibold))

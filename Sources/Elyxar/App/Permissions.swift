@@ -10,9 +10,9 @@ final class Permissions: ObservableObject {
     enum Kind: String, CaseIterable, Identifiable {
         case speech, audio
         var id: String { rawValue }
-        var title: String { self == .speech ? "Speech Recognition" : "System Audio Recording" }
+        var title: String { self == .speech ? String(localized: "Speech Recognition") : String(localized: "System Audio Recording") }
         var detail: String {
-            self == .speech ? "Recognises sung words on this Mac." : "Lets Elyxar hear the music to line up lyrics."
+            self == .speech ? String(localized: "Recognises sung words on this Mac.") : String(localized: "Lets Elyxar hear the music to line up lyrics.")
         }
         var symbol: String { self == .speech ? "waveform.and.mic" : "speaker.wave.2" }
         var tccService: String { self == .speech ? "kTCCServiceSpeechRecognition" : "kTCCServiceAudioCapture" }

@@ -6,9 +6,9 @@ enum SyncMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
     var title: String {
         switch self {
-        case .line: "By Line"
-        case .word: "By Word"
-        case .off: "Not Synced"
+        case .line: String(localized: "By Line")
+        case .word: String(localized: "By Word")
+        case .off: String(localized: "Not Synced")
         }
     }
 }
@@ -16,13 +16,13 @@ enum SyncMode: String, CaseIterable, Identifiable {
 enum DisplayMode: String, CaseIterable, Identifiable {
     case scroll, karaoke
     var id: String { rawValue }
-    var title: String { self == .scroll ? "Scroll" : "Karaoke" }
+    var title: String { self == .scroll ? String(localized: "Scroll") : String(localized: "Karaoke") }
 }
 
 enum LyricsAlignment: String, CaseIterable, Identifiable {
     case leading, center
     var id: String { rawValue }
-    var title: String { self == .leading ? "Left" : "Centered" }
+    var title: String { self == .leading ? String(localized: "Left") : String(localized: "Centered") }
 }
 
 /// All user preferences, persisted in UserDefaults.

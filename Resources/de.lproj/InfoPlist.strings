@@ -1,0 +1,4 @@
+"NSAudioCaptureUsageDescription" = "Elyxar hört kurz die laufende Musik mit, um den Songtext automatisch abzugleichen. Der Ton wird auf diesem Mac verarbeitet und nie gespeichert.";
+"NSSpeechRecognitionUsageDescription" = "Elyxar erkennt gesungene Wörter auf diesem Mac, um den Songtext automatisch abzugleichen.";
+"NSHumanReadableCopyright" = "Open Source · Songtexte von LRCLIB";
+"Lyrics" = "Songtext";

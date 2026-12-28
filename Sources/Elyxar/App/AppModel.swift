@@ -190,7 +190,7 @@ final class AppModel: ObservableObject {
             // Same song the player reports: Shazam's position gives an exact offset.
             let reported = current.position()
             applyAutoOffset(reported - position)
-            autoSyncStatus = String(format: "Synced with Shazam: %+.2fs", -offset)
+            autoSyncStatus = String(localized: "Synced with Shazam: \(Seconds.text(-offset, digits: 2))")
             showOffsetPill(for: 2.5)
             return
         }
@@ -535,7 +535,7 @@ final class AppModel: ObservableObject {
         if let replacedManual {
             // Say what happened to your own correction (the measurement replaces it).
             DispatchQueue.main.async {
-                self.autoSyncStatus = String(format: "Synced: %+.2fs (replaced your %+.1fs)", -self.autoOffset, replacedManual)
+                self.autoSyncStatus = String(localized: "Synced: \(Seconds.text(-self.autoOffset, digits: 2)) (replaced your \(Seconds.text(replacedManual)))")
             }
         }
     }
@@ -546,7 +546,7 @@ final class AppModel: ObservableObject {
         clearAutoOffset()
         TrackMemory.shared.disableAutoSync(for: track)
         AudioSync.shared.stop(status: nil)
-        autoSyncStatus = "Auto-sync off for this song"
+        autoSyncStatus = String(localized: "Auto-sync off for this song")
     }
 
     func clearAutoOffset() {
@@ -641,8 +641,8 @@ final class AppModel: ObservableObject {
         for ext in ["lrc", "elrc", "ttml", "srt", "yaml", "yml"] { if let t = UTType(filenameExtension: ext) { types.append(t) } }
         panel.allowedContentTypes = types
         panel.allowsOtherFileTypes = true
-        panel.message = currentTrack.map { "Choose lyrics for “\($0.title)”" } ?? "Choose a lyrics file"
-        panel.prompt = "Use Lyrics"
+        panel.message = currentTrack.map { String(localized: "Choose lyrics for “\($0.title)”") } ?? String(localized: "Choose a lyrics file")
+        panel.prompt = String(localized: "Use Lyrics")
         if let window = NSApp.keyWindow ?? NSApp.windows.first(where: { $0.isVisible }) {
             panel.beginSheetModal(for: window) { [weak self] response in
                 guard response == .OK, let url = panel.url else { return }
@@ -666,8 +666,8 @@ final class AppModel: ObservableObject {
             updateActiveIndex()
         } catch {
             let alert = NSAlert()
-            alert.messageText = "Couldn’t read lyrics"
-            alert.informativeText = "Elyxar understands LRC, enhanced LRC, TTML, SRT and plain text files."
+            alert.messageText = String(localized: "Couldn’t read lyrics")
+            alert.informativeText = String(localized: "Elyxar understands LRC, enhanced LRC, TTML, SRT and plain text files.")
             alert.alertStyle = .warning
             alert.runModal()
         }
@@ -680,10 +680,10 @@ final class AppModel: ObservableObject {
         let file = LyricsExporter.fileContents(lyrics, track: currentTrack)
         let panel = NSSavePanel()
         let base = [currentTrack?.artist, currentTrack?.title].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " - ")
-        panel.nameFieldStringValue = (base.isEmpty ? "Lyrics" : base.replacingOccurrences(of: "/", with: "-")) + "." + file.fileExtension
+        panel.nameFieldStringValue = (base.isEmpty ? String(localized: "Lyrics") : base.replacingOccurrences(of: "/", with: "-")) + "." + file.fileExtension
         if let type = UTType(filenameExtension: file.fileExtension) { panel.allowedContentTypes = [type] }
-        panel.message = "Save the lyrics shown for this song"
-        panel.prompt = "Save"
+        panel.message = String(localized: "Save the lyrics shown for this song")
+        panel.prompt = String(localized: "Save")
         let write: (URL) -> Void = { url in
             do { try file.text.write(to: url, atomically: true, encoding: .utf8) } catch { NSSound.beep() }
         }

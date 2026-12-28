@@ -5,8 +5,6 @@ import SwiftUI
 final class AppDelegate: NSObject, NSApplicationDelegate {
     static weak var shared: AppDelegate?
     private var windowController: WindowController?
-    private var settingsWindow: NSWindow?
-    private var settingsController: SettingsWindowController?
 
     override init() {
         super.init()
@@ -29,9 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         ArtworkCache.schedulePrune()
         Screens.start(isNewUser: !usedBefore)
         if !atLogin { Screens.shared.check() } // nothing may pop up when Elyxar opens by itself
-        if let i = CommandLine.arguments.firstIndex(of: "--settings") { // developer aid: open a settings pane
-            let name = CommandLine.arguments.dropFirst(i + 1).first
-            showSettings(name.flatMap(SettingsPane.init(rawValue:)))
+        if let i = CommandLine.arguments.firstIndex(of: "--settings") { // developer aid: open a settings page
+            showSettings(CommandLine.arguments.dropFirst(i + 1).first { !$0.hasPrefix("-") })
         }
         HotKeyCenter.shared.handler = { [weak self] action in self?.perform(action) }
         HotKeyCenter.shared.install()
@@ -85,20 +82,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    func showSettings(_ pane: SettingsPane? = nil) {
-        if let pane { SettingsNavigation.shared.open(pane) }
-        if settingsWindow == nil {
-            let controller = SettingsWindowController()
-            settingsController = controller
-            settingsWindow = controller.window
-            // The window would put the cursor into the search field, which nobody asked for.
-            DispatchQueue.main.async { controller.window?.makeFirstResponder(nil) }
-        }
-        Permissions.shared.refresh()
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+    func showSettings(_ page: String? = nil) {
+        SettingsWindow.show(page)
         // Developer aid: ELYXAR_DUMP_SETTINGS=/path.png renders the window (chrome included) to a file.
-        if let path = ProcessInfo.processInfo.environment["ELYXAR_DUMP_SETTINGS"], let frame = settingsWindow?.contentView?.superview {
+        if let path = ProcessInfo.processInfo.environment["ELYXAR_DUMP_SETTINGS"], let frame = SettingsWindow.current?.contentView?.superview {
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) {
                 if let rep = frame.bitmapImageRepForCachingDisplay(in: frame.bounds) {
                     frame.cacheDisplay(in: frame.bounds, to: rep)
@@ -109,7 +96,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() { showSettings() }
-    @objc private func openAbout() { showSettings(.about) }
+    @objc private func openAbout() { showSettings("about") }
     @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
     @objc private func importLyrics() { AppModel.shared.importLyricsFile() }
     @objc private func exportLyrics() { AppModel.shared.exportLyricsFile() }
@@ -130,8 +117,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func buildMenu() {
         let main = NSMenu()
-        func item(_ title: String, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
-            let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
+        func item(_ title: LocalizedStringResource, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let item = NSMenuItem(title: title.text, action: action, keyEquivalent: key)
             item.keyEquivalentModifierMask = mods
             if let action, action != #selector(NSApplication.terminate(_:)), action != #selector(NSApplication.hide(_:)) {
                 item.target = self
@@ -149,22 +136,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         appMenu.addItem(item("Quit Elyxar", #selector(NSApplication.terminate(_:)), "q"))
         let appItem = NSMenuItem(); appItem.submenu = appMenu; main.addItem(appItem)
 
-        let fileMenu = NSMenu(title: "File")
+        let fileMenu = NSMenu(title: String(localized: "File"))
         fileMenu.addItem(item("Import Lyrics File…", #selector(importLyrics), "o"))
         fileMenu.addItem(item("Save Lyrics File…", #selector(exportLyrics), "s"))
         fileMenu.addItem(.separator())
-        let close = NSMenuItem(title: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        let close = NSMenuItem(title: String(localized: "Close Window"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
         fileMenu.addItem(close)
         let fileItem = NSMenuItem(); fileItem.submenu = fileMenu; main.addItem(fileItem)
 
-        let editMenu = NSMenu(title: "Edit")
-        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
-        editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
-        editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
-        editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
+        let editMenu = NSMenu(title: String(localized: "Edit"))
+        editMenu.addItem(NSMenuItem(title: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
+        editMenu.addItem(NSMenuItem(title: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
+        editMenu.addItem(NSMenuItem(title: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
+        editMenu.addItem(NSMenuItem(title: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))
         let editItem = NSMenuItem(); editItem.submenu = editMenu; main.addItem(editItem)
 
-        let controls = NSMenu(title: "Controls")
+        let controls = NSMenu(title: String(localized: "Controls"))
         controls.addItem(item("Play / Pause", #selector(togglePlay), " ", []))
         controls.addItem(item("Resync", #selector(resync), "r"))
         controls.addItem(.separator())
@@ -173,7 +160,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         controls.addItem(item("Reset Timing", #selector(resetTiming), "0", [.command]))
         let controlsItem = NSMenuItem(); controlsItem.submenu = controls; main.addItem(controlsItem)
 
-        let view = NSMenu(title: "View")
+        let view = NSMenu(title: String(localized: "View"))
         view.addItem(item("Toggle Karaoke Mode", #selector(toggleKaraoke), "k"))
         view.addItem(item("Toggle Word / Line Sync", #selector(toggleSyncMode), "l"))
         view.addItem(.separator())
@@ -181,14 +168,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         view.addItem(item("Widget Mode", #selector(toggleWidget), "w", [.command, .shift]))
         view.addItem(item("Click-Through", #selector(toggleClickThrough), "c", [.command, .shift]))
         view.addItem(.separator())
-        let fullscreen = NSMenuItem(title: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        let fullscreen = NSMenuItem(title: String(localized: "Enter Full Screen"), action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
         fullscreen.keyEquivalentModifierMask = [.command, .control]
         view.addItem(fullscreen)
         let viewItem = NSMenuItem(); viewItem.submenu = view; main.addItem(viewItem)
 
-        let windowMenu = NSMenu(title: "Window")
-        windowMenu.addItem(NSMenuItem(title: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
-        windowMenu.addItem(NSMenuItem(title: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
+        let windowMenu = NSMenu(title: String(localized: "Window"))
+        windowMenu.addItem(NSMenuItem(title: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m"))
+        windowMenu.addItem(NSMenuItem(title: String(localized: "Zoom"), action: #selector(NSWindow.performZoom(_:)), keyEquivalent: ""))
         let windowItem = NSMenuItem(); windowItem.submenu = windowMenu; main.addItem(windowItem)
         NSApp.windowsMenu = windowMenu
 

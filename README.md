@@ -132,7 +132,8 @@ breaks where the music pauses. The arrow keys move one line at a time.
 ### Settings
 
 Everything lives in one Settings window (⌘,) with a search field and a sidebar: General, Lyrics, Appearance,
-Shortcuts, Covers, Permissions and About, which also has updates and what every version brought. The window and the widget remember their own look, so you can have a big,
+Shortcuts, Covers, Permissions and About, which also has updates and what every version brought. Elyxar
+speaks English and German and follows the language of your Mac. The window and the widget remember their own look, so you can have a big,
 dark window at your desk and a small, see-through widget in the corner. The options button in the
 lyrics window keeps the quick stuff close: sync mode, text size, timing and Listen & Sync.
 
@@ -189,6 +190,7 @@ Releasing (signing, notarization, appcast, Homebrew) is described in [RELEASING.
 | `Bridge/` | Since macOS 15.4, MediaRemote only answers Apple-signed processes. Elyxar runs `/usr/bin/perl` (a platform binary) loading a small Swift dylib that streams Now Playing changes as JSON lines and takes commands on stdin. It's event-driven and exits with the app. |
 | `Lyrics/` | LRCLIB and NetEase lookups with version-aware scoring; parsers for LRC (word tags, voices, `[bg:]`, `[offset:]`), TTML, SRT and LRCLIB lyricsfile; per-song memory for offsets and files. |
 | `Playback/` | Now Playing, audio sync (Core Audio process tap + on-device speech recognition), Shazam, cover cache. |
+| `Parts/` | Settings, About and welcome screens shared with other apps. |
 | `Views/` | SwiftUI: scroll, karaoke and plain renderers, players, options, the Settings window. |
 
 Developer aids: `Elyxar --lookup "Title" "Artist" [duration] [album]` prints what would be shown;

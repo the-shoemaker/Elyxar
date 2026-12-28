@@ -276,7 +276,7 @@ struct TopButtons: View {
             OffsetPill()       // briefly after syncing / via shortcut
             SyncProgressRing() // always visible while listening
             HStack(spacing: 2) {
-                IconButton(symbol: settings.alwaysOnTop ? "pin.fill" : "pin", size: 11, active: settings.alwaysOnTop, help: "Keep on top") {
+                IconButton(symbol: settings.alwaysOnTop ? "pin.fill" : "pin", size: 11, active: settings.alwaysOnTop, help: "Keep on Top") {
                     settings.alwaysOnTop.toggle()
                 }
                 OptionsButton()
@@ -306,7 +306,7 @@ struct OffsetPill: View {
                 IconButton(symbol: "minus", size: 10, help: "Move lyrics back (−0.1s)") {
                     model.setOffset(model.offset + 0.1); model.showOffsetPill()
                 }
-                Text(String(format: "%+.1fs", (-model.offset * 10).rounded() / 10 + 0))
+                Text(verbatim: Seconds.text((-model.offset * 10).rounded() / 10 + 0))
                     .font(.system(size: 12, weight: .semibold, design: .rounded)).monospacedDigit()
                     .foregroundStyle(.white)
                     .frame(minWidth: 40)
@@ -452,10 +452,10 @@ private struct TransportButtons: View {
 
     var body: some View {
         HStack(spacing: 10 * scale) {
-            if showSkip { IconButton(symbol: "backward.fill", size: 12 * scale, help: "Previous") { model.previousTrack() } }
+            if showSkip { IconButton(symbol: "backward.fill", size: 12 * scale, help: "Previous Track") { model.previousTrack() } }
             IconButton(symbol: model.isPlaying ? "pause.fill" : "play.fill", size: 16 * scale, help: "Play / Pause") { model.togglePlayPause() }
                 .contentTransition(.symbolEffect(.replace))
-            if showSkip { IconButton(symbol: "forward.fill", size: 12 * scale, help: "Next") { model.nextTrack() } }
+            if showSkip { IconButton(symbol: "forward.fill", size: 12 * scale, help: "Next Track") { model.nextTrack() } }
         }
     }
 }
@@ -599,7 +599,7 @@ struct ShazamStatus: View {
     @ObservedObject private var shazam = ShazamIdentifier.shared
     var body: some View {
         // Always occupies its line, so messages fade in without moving anything.
-        let text = shazam.isListening ? "Shazam is listening…" : (shazam.status ?? " ")
+        let text = shazam.isListening ? String(localized: "Shazam is listening…") : (shazam.status ?? " ")
         Text(text)
             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
             .lineLimit(1)
@@ -614,10 +614,10 @@ struct ShazamStatus: View {
 
 struct EmptyStateView: View {
     let symbol: String
-    let title: String
-    let subtitle: String
+    let title: LocalizedStringResource
+    let subtitle: LocalizedStringResource
     var compact = false
-    var actionTitle: String? = nil
+    var actionTitle: LocalizedStringResource? = nil
     var actionSymbol: String? = nil
     var action: (() -> Void)? = nil
     var accessory: AnyView? = nil
@@ -684,7 +684,7 @@ struct NotFoundCard: View {
             Spacer(minLength: 6)
             PillButton(title: compact ? "Import" : "Import…", symbol: "doc.badge.plus", prominent: true) { model.importLyricsFile() }
             if !compact {
-                IconButton(symbol: "arrow.clockwise", size: 11, help: "Search again") { model.retryLookup() }
+                IconButton(symbol: "arrow.clockwise", size: 11, help: "Search Again") { model.retryLookup() }
             }
             IconButton(symbol: "xmark", size: 10, help: "Close") { model.dismissNotFound() }
         }

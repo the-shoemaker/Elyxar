@@ -19,7 +19,8 @@ struct OptionsPanel: View {
                     SectionLabel(title: "Lyrics")
                     Spacer()
                     if let lyrics = model.lyrics {
-                        Text(lyrics.sourceName + (lyrics.hasWordTiming ? " · word sync" : lyrics.isSynced ? " · line timing only" : " · not synced"))
+                        Text(verbatim: (lyrics.source == .local ? String(localized: "Local file") : lyrics.sourceName) + " · "
+                            + (lyrics.hasWordTiming ? String(localized: "word sync") : lyrics.isSynced ? String(localized: "line timing only") : String(localized: "not synced")))
                             .font(.system(size: 11)).foregroundStyle(.white.opacity(0.4))
                             .fixedSize()
                             .transition(.opacity)
@@ -72,7 +73,7 @@ struct OptionsPanel: View {
                 SectionLabel(title: "Timing")
                 HStack(spacing: 6) {
                     IconButton(symbol: "minus", size: 11, help: "Move lyrics back (−0.1s)") { model.setOffset(model.offset + 0.1) }
-                    Text(String(format: "%+.1fs", (-model.manualOffset * 10).rounded() / 10 + 0))
+                    Text(verbatim: Seconds.text((-model.manualOffset * 10).rounded() / 10 + 0))
                         .font(.system(size: 13, weight: .semibold, design: .rounded)).monospacedDigit()
                         .frame(minWidth: 52)
                         .contentTransition(.numericText(value: -model.manualOffset))
@@ -85,7 +86,7 @@ struct OptionsPanel: View {
                     if abs(model.autoOffset) > 0.001 {
                         // Auto-sync baseline as a small chip (the ± value above stays relative to it).
                         HStack(spacing: 4) {
-                            Text(String(format: "Auto %+.2fs", -model.autoOffset)).monospacedDigit()
+                            Text("Auto \(Seconds.text(-model.autoOffset, digits: 2))").monospacedDigit()
                             Button { model.clearAutoOffset() } label: { Image(systemName: "xmark").font(.system(size: 8, weight: .bold)) }
                                 .buttonStyle(.plain).help("Remove the auto-sync offset")
                         }
@@ -101,7 +102,7 @@ struct OptionsPanel: View {
                     ShazamCompactButton()
                     Spacer(minLength: 0)
                 }
-                OptionToggle(title: "Auto-sync on new songs", symbol: "ear", isOn: Binding(
+                OptionToggle(title: "Listen & Sync New Songs", symbol: "ear", isOn: Binding(
                     get: { settings.autoSyncListening },
                     set: { on in
                         settings.autoSyncListening = on
@@ -132,7 +133,7 @@ struct OptionsPanel: View {
                 .padding(.vertical, 4)
                 OptionToggle(title: "Keep on Top", symbol: "pin", isOn: $settings.alwaysOnTop, shortcut: .togglePin)
                 OptionToggle(title: "Click-Through", symbol: "cursorarrow.slash", isOn: $settings.clickThrough, shortcut: .toggleClickThrough)
-                Button { AppDelegate.shared?.showSettings(.appearance) } label: {
+                Button { AppDelegate.shared?.showSettings("appearance") } label: {
                     HStack(spacing: 4) {
                         Text("Player, artwork, hover…")
                         Image(systemName: "chevron.right").font(.system(size: 9, weight: .semibold))
@@ -163,7 +164,7 @@ struct OptionsPanel: View {
                 Button {
                     AppDelegate.shared?.showSettings()
                 } label: {
-                    Label("Settings…", systemImage: "gearshape")
+                    Label("Settings…", systemImage: "gearshape").fixedSize()
                 }
                 .buttonStyle(CompactPillStyle())
                 .help("All settings (⌘,)")
@@ -257,7 +258,7 @@ private struct TimingStatusLine: View {
                 HStack(spacing: 6) {
                     Text(text).lineLimit(1).truncationMode(.tail)
                     if fix {
-                        Button("Fix Permissions…") { AppDelegate.shared?.showSettings(.permissions) }
+                        Button("Fix Permissions…") { AppDelegate.shared?.showSettings("permissions") }
                             .buttonStyle(.plain).fontWeight(.semibold).foregroundStyle(.white.opacity(0.9))
                     }
                 }
@@ -323,7 +324,7 @@ private struct ListenButton: View {
     var body: some View {
         let progress = model.listenProgress
         Button {
-            progress != nil ? AudioSync.shared.stop(status: "Not synced: stopped") : AudioSync.shared.start()
+            progress != nil ? AudioSync.shared.stop(status: String(localized: "Not synced: stopped")) : AudioSync.shared.start()
         } label: {
             Label(progress != nil ? "Stop" : "Listen & Sync", systemImage: progress != nil ? "stop.fill" : "waveform.badge.magnifyingglass")
                 .contentTransition(.symbolEffect(.replace))

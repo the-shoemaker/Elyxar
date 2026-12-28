@@ -1,0 +1,4 @@
+"NSAudioCaptureUsageDescription" = "Elyxar listens to the music that is playing to line the lyrics up automatically. Audio is processed on this Mac and never stored.";
+"NSSpeechRecognitionUsageDescription" = "Elyxar recognises sung words on this Mac to line the lyrics up automatically.";
+"NSHumanReadableCopyright" = "Open source · Lyrics from LRCLIB";
+"Lyrics" = "Lyrics";

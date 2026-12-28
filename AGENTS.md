@@ -19,7 +19,7 @@ scripts/build.sh --run    # ... and launches it
 - Developer aids:
   - `Elyxar --lookup "Title" "Artist" [duration] [album]`
   - `Elyxar --parse file.lrc`
-  - `Elyxar --settings <pane>` opens Settings on a pane.
+  - `Elyxar --settings <page>` opens Settings on a page (`lyrics`, `about/privacy`).
   - `ELYXAR_DUMP_SETTINGS=/path.png` renders the Settings window to a file. The sidebar comes out blank
     because its material does not render into captures. That is expected, not a bug.
   - `ELYXAR_SNAPSHOT_DIR=... [ELYXAR_SNAPSHOT_STYLE=readme]` renders screenshots with the fictional
@@ -40,10 +40,14 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Bump the version in the same commit as the change, unless an unreleased bump is already waiting
   (one bump per release, not per commit).
 - Add `release-notes/<version>.md` (groups `### New`, `### Better`, `### Fixed`, a few short points for
-  users) and an entry with date and headline at the top of `release-notes/index.json`. They're shown on the
+  users), the same in German as `release-notes/de/<version>.md` (group names stay English), and an entry with date and
+  headline in both languages at the top of `release-notes/index.json`. They're shown on the
   About page, in the update window and on GitHub. The build stops if they're missing.
 - The build number (`CFBundleVersion`) is the git commit count, set automatically by the build.
-  Don't edit it. Sparkle compares build numbers, so every build sorts after the releases before it.
+  Don't edit it. Sparkle compares build numbers, so every build sorts after the releases before it. The build stops
+  when the number is lower than the newest release's, as in a shallow clone.
+- Test copies of the app get a bundle ID, a high `ELYXAR_BUILD` and an update feed of their own, never the real feed.
+  Otherwise the user sees update windows for old versions.
 - Releases are made on the release Mac with `scripts/release.sh`, which reads the version from
   Info.plist (see RELEASING.md). Never publish a release from another machine.
 
@@ -62,28 +66,28 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Title Case for buttons, toggles and menu items, sentence case for descriptions. Never all-caps labels.
 - Write copy that is short and plain. Avoid dashes in UI text.
 - The lyrics window is dark and translucent with its own controls (`Views/Controls.swift`).
-- The Settings window (`Views/SettingsWindow.swift`) follows `references/app-settings.md` in the
-  `apple-release` skill, like viebTune and viebView. Check its list after every change there.
-  - `SettingsSplit` (`Views/SettingsSidebar.swift`) puts sidebar and page side by side, drawn by the app, so both follow
-    every frame of the slide. Don't go back to `NavigationSplitView`, it jumps.
-  - The sidebar has the search field on top, then a plain list of quiet rows, About last at the bottom.
-    No group titles, gaps or lines. It can be resized, collapsed (button beside the window buttons, ⌃⌘S), and a
-    double-click on its edge restores the usual width. Width and state are remembered.
-  - Search (`Views/SettingsSearch.swift`): every new or renamed setting needs its line in `SettingsEntry.all`,
-    with other words people would type. The name must match the row's title or its `spot`.
+- Settings, search, About, welcome and update notices are made of **AppParts**, the library all the user's apps share. Its files
+  are copied into `Sources/Elyxar/Parts`. **Never change them there.** Something missing or wrong is changed in the library
+  (project `AppParts`, `./parts copy Elyxar`), and `references/app-settings.md` in the `apple-release` skill has the rules
+  and a list to check after every change.
+  - `Views/SettingsWindow.swift` has the pages. Rows are `PartCard`s with Apple's own controls, `PartPicker` and `PartSlider`,
+    without symbols. New settings go into a fitting page there, with a `.partSpot("name")`.
+  - `Views/SettingsSearch.swift`: every new or renamed setting needs its line, with other words people would type in English
+    and German, and the same `spot`.
+  - The sidebar is one plain list. No group titles, gaps or lines, the user wants it that way.
   - General holds only what's about the app as a whole. Settings about lyrics are under Lyrics.
-  - About (`Views/AboutPane.swift`): icon and version, updates, links with Quit last, the two newest versions, then
-    "All Release Notes". Nothing comes after that, and updates appear only there.
-  - The top edge is Apple's own blur with the small page title, from `Views/PageTop.swift`. No fades or gradients of ours.
-  - Each other pane is made of `SettingsCard`s holding `SettingsRow`s, with standard controls.
-  - New settings go into a fitting pane there.
+  - `App/About.swift` has the texts of About: privacy, acknowledgements, links. Nothing comes after the release notes there.
 - The options popover (`Views/OptionsPanel.swift`) holds only quick controls. Keep it short, because
   a tall popover opens beside the button instead of below it.
 - Window and widget each remember their own look and behaviour. In `App/Settings.swift`, use the
   `window…`/`widget…` pairs and the computed per-mode accessors.
-- `Views/PageTop.swift` and `Views/AppScreens.swift` (welcome, permissions, update notice, news) are shared by all apps:
-  never change them here. Change them in the `apple-release` skill's `assets/` and copy them. What Elyxar says in them, and
-  when they may appear, is in `App/Screens.swift`. Nothing may pop up at login.
+- What Elyxar says in the welcome and permission screens, and when they may appear, is in `App/Screens.swift`. Nothing may pop
+  up at login.
+- **English and German.** Every text is English in the code and needs its German line in `Resources/de.lproj/Localizable.strings`:
+  "du", Swiss spelling (ss), natural German, short enough for the narrowest window. `Text("...")` is looked up by itself, a
+  plain `String` needs `String(localized: "...")`. Permission texts are in `InfoPlist.strings`. Try it with
+  `open -n Elyxar.app --args -AppleLanguages "(de)"`. Never let code decide something by the wording of a text.
+- Dates and times only through `PartDate` (28.12.2026, 14:05), seconds of timing through `Seconds.text`.
 - No emojis or signs like them in the app, use SF Symbols.
 - Several players: the bridge names everyone who is playing, `AppModel.choosePlayer` decides who is shown. A player with
   lyrics is held (`hold <pid>`), another one takes over only once its lyrics are found.
@@ -97,6 +101,7 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 | `Sources/Elyxar/App` | App delegate (`main.swift`), model, settings, hotkeys, permissions, Sparkle updater, snapshots |
 | `Sources/Elyxar/Lyrics` | LRCLIB / NetEase lookups, parsers (LRC, enhanced LRC, TTML, SRT), exporter |
 | `Sources/Elyxar/Playback` | Now Playing, Listen & Sync (audio tap + speech), Shazam, artwork cache |
+| `Sources/Elyxar/Parts` | Copied from AppParts: settings, About, welcome screens, dates. Not changed here |
 | `Sources/Elyxar/Views` | Lyrics renderers (scroll, karaoke, plain), root window, options, settings |
 | `Bridge/` | MediaRemote helper loaded into `/usr/bin/perl` (Apple only answers platform binaries) |
 | `archive/iOS` | Shelved iPhone app. Not built, not shipped |

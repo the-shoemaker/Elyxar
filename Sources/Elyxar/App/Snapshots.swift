@@ -112,12 +112,11 @@ enum Snapshots {
                     try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: directory).appendingPathComponent("options.png"))
                 }
                 panel.orderOut(nil)
-                // Settings window content too.
-                let settingsHost = NSHostingView(rootView: SettingsView(sidebar: SettingsSidebarState()).frame(width: SettingsView.size.width, height: SettingsView.size.height))
-                let settingsWindow = NSWindow(contentRect: NSRect(origin: .zero, size: SettingsView.size), styleMask: [.borderless], backing: .buffered, defer: false)
+                // The settings window too.
+                SettingsWindow.show()
+                guard let settingsWindow = SettingsWindow.current, let settingsHost = settingsWindow.contentView?.superview else { NSApp.terminate(nil); return }
                 settingsWindow.appearance = NSAppearance(named: .darkAqua)
-                settingsWindow.contentView = settingsHost
-                settingsWindow.orderFront(nil)
+                settingsWindow.setContentSize(NSSize(width: 800, height: 600))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                     if let rep = settingsHost.bitmapImageRepForCachingDisplay(in: settingsHost.bounds) {
                         settingsHost.cacheDisplay(in: settingsHost.bounds, to: rep)
