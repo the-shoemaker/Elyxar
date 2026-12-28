@@ -123,6 +123,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc private func openSettings() { showSettings() }
+    @objc private func openAbout() { showSettings(.about) }
     @objc private func checkForUpdates() { Updater.shared.checkForUpdates() }
     @objc private func importLyrics() { AppModel.shared.importLyricsFile() }
     @objc private func exportLyrics() { AppModel.shared.exportLyricsFile() }
@@ -146,15 +147,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         func item(_ title: String, _ action: Selector?, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let item = NSMenuItem(title: title, action: action, keyEquivalent: key)
             item.keyEquivalentModifierMask = mods
-            if let action, action != #selector(NSApplication.terminate(_:)), action != #selector(NSApplication.hide(_:)),
-               action != #selector(NSApplication.orderFrontStandardAboutPanel(_:)) {
+            if let action, action != #selector(NSApplication.terminate(_:)), action != #selector(NSApplication.hide(_:)) {
                 item.target = self
             }
             return item
         }
 
         let appMenu = NSMenu()
-        appMenu.addItem(item("About Elyxar", #selector(NSApplication.orderFrontStandardAboutPanel(_:))))
+        appMenu.addItem(item("About Elyxar", #selector(openAbout)))
         appMenu.addItem(item("Check for Updates…", #selector(checkForUpdates)))
         appMenu.addItem(.separator())
         appMenu.addItem(item("Settings…", #selector(openSettings), ","))

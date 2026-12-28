@@ -40,17 +40,21 @@ while it waits for the next line.
 **Homebrew**
 
 ```sh
+brew tap the-shoemaker/tap
+brew trust --cask the-shoemaker/tap/elyxar
 brew install --cask the-shoemaker/tap/elyxar
 ```
 
+The second line is for current versions of Homebrew, which ask before they use a tap that isn't their own.
+
 **Or download** the latest `Elyxar-x.y.z.zip` from [Releases](../../releases/latest), unzip it and move
 Elyxar to Applications. Every release is signed and notarized by Apple, and Elyxar updates itself
-(you can turn that off in Settings).
+(you can turn that off on the About page in Settings).
 
 Requires macOS 14.2 or later on an Apple silicon Mac.
 
 On first launch Elyxar asks for two things, both only for Listen & Sync: system audio recording, so it
-can hear what's playing, and speech recognition, which runs on your Mac. Lyrics work without either.
+can hear what's playing, and Apple's speech recognition. Lyrics work without either.
 
 ## Features
 
@@ -128,7 +132,7 @@ breaks where the music pauses. The arrow keys move one line at a time.
 ### Settings
 
 Everything lives in one Settings window (⌘,) with a sidebar: General, Appearance, Shortcuts,
-Covers and Permissions. The window and the widget remember their own look, so you can have a big,
+Covers, Permissions and About, which also has updates and what every version brought. The window and the widget remember their own look, so you can have a big,
 dark window at your desk and a small, see-through widget in the corner. The options button in the
 lyrics window keeps the quick stuff close: sync mode, text size, timing and Listen & Sync.
 
@@ -154,7 +158,8 @@ includes it. If you find a song with wrong or missing lyrics, contributing to LR
 - No accounts, no analytics, no tracking.
 - Network requests: lyrics lookups (LRCLIB, NetEase), cover lookups (iTunes Search, optional),
   Shazam when you ask for it, and the update check (GitHub).
-- Listen & Sync processes audio on your Mac and never stores it.
+- Listen & Sync recognizes the words on your Mac. For languages macOS can't do there, it uses Apple's
+  servers. The sound is never stored.
 
 ## Build from source
 

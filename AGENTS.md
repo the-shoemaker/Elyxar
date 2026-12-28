@@ -21,7 +21,7 @@ scripts/build.sh --run    # ... and launches it
   - `Elyxar --parse file.lrc`
   - `Elyxar --settings <pane>` opens Settings on a pane.
   - `ELYXAR_DUMP_SETTINGS=/path.png` renders the Settings window to a file. The sidebar comes out blank
-    because its glass and scroll view do not render into captures. That is expected, not a bug.
+    because its material does not render into captures. That is expected, not a bug.
   - `ELYXAR_SNAPSHOT_DIR=... [ELYXAR_SNAPSHOT_STYLE=readme]` renders screenshots with the fictional
     demo song.
 - After a change, build, relaunch and look at the result (snapshots or the dump aids) before calling
@@ -39,7 +39,9 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 
 - Bump the version in the same commit as the change, unless an unreleased bump is already waiting
   (one bump per release, not per commit).
-- Add `release-notes/<version>.md`: a few short bullet points for users. It's shown in the update window.
+- Add `release-notes/<version>.md` (groups `### New`, `### Better`, `### Fixed`, a few short points for
+  users) and an entry with date and headline at the top of `release-notes/index.json`. They're shown on the
+  About page, in the update window and on GitHub. The build stops if they're missing.
 - The build number (`CFBundleVersion`) is the git commit count, set automatically by the build.
   Don't edit it. Sparkle compares build numbers, so every build sorts after the releases before it.
 - Releases are made on the release Mac with `scripts/release.sh`, which reads the version from
@@ -60,12 +62,16 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Title Case for buttons, toggles and menu items, sentence case for descriptions. Never all-caps labels.
 - Write copy that is short and plain. Avoid dashes in UI text.
 - The lyrics window is dark and translucent with its own controls (`Views/Controls.swift`).
-- The Settings window (`Views/SettingsWindow.swift`) is native:
-  - A SwiftUI `NavigationSplitView` hosted directly in an `NSWindow` (built like Dynamite's settings).
-  - The sidebar uses real `.sidebar` lists over one sidebar material, with About in its own list at the bottom.
-  - Scrolling uses the system's soft scroll edge, and the pane title sits in the toolbar.
-  - Don't hand-draw sidebar rows, masks or fades. Keep it native.
-  - Each pane is made of `SettingsCard`s holding `SettingsRow`s, with standard controls.
+- The Settings window (`Views/SettingsWindow.swift`) follows `references/app-settings.md` in the
+  `apple-release` skill, like viebTune and viebView. Check its list after every change there.
+  - A SwiftUI `NavigationSplitView` hosted directly in an `NSWindow`, pane title in the toolbar.
+  - The sidebar (`Views/SettingsSidebar.swift`) is a plain list of quiet rows, About last at the bottom.
+    No group titles or lines. It can be resized (the width is remembered), collapsed, and a double-click
+    on its edge restores the usual width.
+  - About (`Views/AboutPane.swift`): icon and version, updates, links with Quit last, the two newest versions, then
+    "All Release Notes". Nothing comes after that, and updates appear only there.
+  - Scrolling uses the system's soft scroll edge. About has a clear title bar and its own soft edge once scrolled.
+  - Each other pane is made of `SettingsCard`s holding `SettingsRow`s, with standard controls.
   - New settings go into a fitting pane there.
 - The options popover (`Views/OptionsPanel.swift`) holds only quick controls. Keep it short, because
   a tall popover opens beside the button instead of below it.
@@ -90,3 +96,13 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Work on `main` with small, descriptive commits, and push when a change is finished and builds.
 - The release Mac also pushes (release scripts, packaging). Fetch and rebase before pushing, and
   never force-push.
+
+## Releases
+
+- Use the `apple-release` skill for every release: notarized on GitHub, tag `vX.Y.Z`, then Homebrew.
+- After finishing work, compare with the last release tag. If a release is worthwhile, recommend it with
+  version number and reason, then wait. Never tag or publish without the user's OK.
+- All public texts: no em or en dashes, plain human wording, no advertising phrases.
+- Sparkle: key account `ed25519` on the release Mac, feed
+  `https://github.com/the-shoemaker/Elyxar/releases/latest/download/appcast.xml`. Never change the key,
+  bundle ID or feed address.

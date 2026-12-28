@@ -6,7 +6,7 @@ cask "elyxar" do
 
   url "https://github.com/__REPO__/releases/download/v#{version}/Elyxar-#{version}.zip"
   name "Elyxar"
-  desc "Time-synced lyrics for whatever is playing on your Mac"
+  desc "Time-synced lyrics for whatever is playing"
   homepage "https://github.com/__REPO__"
 
   livecheck do

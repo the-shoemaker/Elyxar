@@ -1,25 +1,44 @@
 import AppKit
+import Combine
 import Sparkle
 
 /// In-app updates via Sparkle: GitHub releases + a signed appcast.
-/// Builds without a configured feed or update key (local dev builds) simply have no updater.
+/// Builds without a configured feed or update key simply have no updater.
 @MainActor
-final class Updater: ObservableObject {
+final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate {
     static let shared = Updater()
 
     private var controller: SPUStandardUpdaterController?
+    private var watching: Set<AnyCancellable> = []
+
     @Published var automaticallyChecks = false {
-        didSet { controller?.updater.automaticallyChecksForUpdates = automaticallyChecks }
+        didSet { if controller?.updater.automaticallyChecksForUpdates != automaticallyChecks { controller?.updater.automaticallyChecksForUpdates = automaticallyChecks } }
     }
+    @Published var automaticallyInstalls = false {
+        didSet { if controller?.updater.automaticallyDownloadsUpdates != automaticallyInstalls { controller?.updater.automaticallyDownloadsUpdates = automaticallyInstalls } }
+    }
+    @Published private(set) var lastCheck: Date?
+    /// The version waiting to be installed, if a check found one.
+    @Published private(set) var available: String?
 
     var isAvailable: Bool { controller != nil }
 
-    private init() {
+    private override init() {
+        super.init()
         let info = Bundle.main.infoDictionary ?? [:]
         guard info["SUFeedURL"] is String, info["SUPublicEDKey"] is String else { return }
-        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: nil, userDriverDelegate: nil)
+        // Snapshots and other developer runs must not open update windows.
+        guard ProcessInfo.processInfo.environment["ELYXAR_SNAPSHOT_DIR"] == nil else { return }
+        let controller = SPUStandardUpdaterController(startingUpdater: true, updaterDelegate: self, userDriverDelegate: nil)
         self.controller = controller
         automaticallyChecks = controller.updater.automaticallyChecksForUpdates
+        automaticallyInstalls = controller.updater.automaticallyDownloadsUpdates
+        lastCheck = controller.updater.lastUpdateCheckDate
+        // Sparkle's own window has the same switches: follow them.
+        controller.updater.publisher(for: \.automaticallyChecksForUpdates).receive(on: RunLoop.main)
+            .sink { [weak self] on in if self?.automaticallyChecks != on { self?.automaticallyChecks = on } }.store(in: &watching)
+        controller.updater.publisher(for: \.automaticallyDownloadsUpdates).receive(on: RunLoop.main)
+            .sink { [weak self] on in if self?.automaticallyInstalls != on { self?.automaticallyInstalls = on } }.store(in: &watching)
     }
 
     func start() { _ = controller }
@@ -30,8 +49,24 @@ final class Updater: ObservableObject {
         } else {
             let alert = NSAlert()
             alert.messageText = "Updates aren’t set up in this build"
-            alert.informativeText = "Builds from source don’t check for updates. Download Elyxar from its GitHub releases to get them."
+            alert.informativeText = "Download Elyxar from its GitHub releases to get updates."
             alert.runModal()
         }
+    }
+
+    // MARK: SPUUpdaterDelegate (always called on the main thread)
+
+    nonisolated func updater(_ updater: SPUUpdater, didFindValidUpdate item: SUAppcastItem) {
+        let version = item.displayVersionString
+        MainActor.assumeIsolated { available = version }
+    }
+
+    nonisolated func updaterDidNotFindUpdate(_ updater: SPUUpdater) {
+        MainActor.assumeIsolated { available = nil }
+    }
+
+    nonisolated func updater(_ updater: SPUUpdater, didFinishUpdateCycleFor updateCheck: SPUUpdateCheck, error: (any Error)?) {
+        let date = updater.lastUpdateCheckDate
+        MainActor.assumeIsolated { lastCheck = date }
     }
 }

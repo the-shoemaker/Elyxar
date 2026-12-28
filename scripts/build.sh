@@ -69,6 +69,13 @@ fi
 cp "$ROOT/Resources/Info.plist" "$STAGE/Contents/Info.plist"
 cp "$ROOT/Bridge/bridge.pl" "$STAGE/Contents/Resources/bridge.pl"
 cp "$CACHE/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
+# What every version brought (About page) and the licence texts.
+VERSION="${ELYXAR_VERSION:-$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$ROOT/Resources/Info.plist")}"
+[[ -f "$ROOT/release-notes/$VERSION.md" ]] && grep -q "\"$VERSION\"" "$ROOT/release-notes/index.json" \
+  || { echo "✗ Version $VERSION needs release-notes/$VERSION.md and an entry in release-notes/index.json" >&2; exit 1; }
+mkdir -p "$STAGE/Contents/Resources/ReleaseNotes"
+cp "$ROOT"/release-notes/*.md "$ROOT/release-notes/index.json" "$STAGE/Contents/Resources/ReleaseNotes/"
+ditto "$ROOT/Resources/Licences" "$STAGE/Contents/Resources/Licences"
 if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then cp "$ROOT/Resources/AppIcon.icns" "$STAGE/Contents/Resources/"; fi
 
 # Sparkle (updates). Elyxar isn't sandboxed, so Sparkle's XPC services aren't needed.

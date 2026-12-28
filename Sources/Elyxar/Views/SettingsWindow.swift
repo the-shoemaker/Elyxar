@@ -1,13 +1,11 @@
 import AppKit
+import Combine
 import SwiftUI
 
 /// The panes in the Settings sidebar.
 enum SettingsPane: String, CaseIterable, Identifiable {
     case general, appearance, shortcuts, covers, permissions, about
     var id: String { rawValue }
-
-    /// Pinned to the bottom of the sidebar.
-    static let main: [SettingsPane] = [.general, .appearance, .shortcuts, .covers, .permissions]
 
     var title: String {
         switch self {
@@ -44,13 +42,15 @@ final class SettingsNavigation: ObservableObject {
     }
 }
 
-/// Settings window, built like Dynamite's: a SwiftUI split view hosted straight in the window, real sidebar
-/// lists over one sidebar material, the system scroll edge, and the pane title in the toolbar.
+/// Settings window: a SwiftUI split view hosted straight in the window, the sidebar from SettingsSidebar.swift,
+/// the system scroll edge, and the pane title in the toolbar.
 @MainActor
 final class SettingsWindowController: NSWindowController {
     static let size = CGSize(width: 760, height: 580)
     static let minSize = CGSize(width: 680, height: 440)
     static let maxSize = CGSize(width: 1200, height: CGFloat.greatestFiniteMagnitude)
+
+    private var barWatch: AnyCancellable?
 
     init() {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
@@ -71,6 +71,12 @@ final class SettingsWindowController: NSWindowController {
         host.sizingOptions = [.minSize, .maxSize]
         window.contentView = host
         super.init(window: window)
+        // With the title bar's own background there'd be a band over About's light. About brings a soft one when it's scrolled.
+        barWatch = SettingsNavigation.shared.$pane.map { $0 == .about }.removeDuplicates().receive(on: RunLoop.main)
+            .sink { [weak window] hidden in
+                window?.titlebarAppearsTransparent = hidden
+                window?.titlebarSeparatorStyle = hidden ? .none : .automatic
+            }
         if !window.setFrameUsingName("ElyxarSettings") { window.center() }
         window.setFrameAutosaveName("ElyxarSettings")
     }
@@ -83,28 +89,10 @@ struct SettingsView: View {
     @ObservedObject private var nav = SettingsNavigation.shared
     @State private var columns: NavigationSplitViewVisibility = .all
 
-    private var selection: Binding<SettingsPane?> {
-        Binding(get: { nav.pane }, set: { if let new = $0 { nav.pane = new } })
-    }
-
     var body: some View {
         NavigationSplitView(columnVisibility: $columns) {
-            VStack(spacing: 0) {
-                List(selection: selection) {
-                    ForEach(SettingsPane.main) { Label($0.title, systemImage: $0.symbol).tag($0) }
-                }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                List(selection: selection) {
-                    Label(SettingsPane.about.title, systemImage: SettingsPane.about.symbol).tag(SettingsPane.about)
-                }
-                .listStyle(.sidebar)
-                .scrollContentBackground(.hidden)
-                .scrollDisabled(true)
-                .frame(height: 42)
-            }
-            .background { SettingsSidebarMaterial().ignoresSafeArea() }
-            .navigationSplitViewColumnWidth(min: 200, ideal: 200, max: 200)
+            SettingsSidebar()
+                .navigationSplitViewColumnWidth(min: SettingsSidebar.narrowest, ideal: SettingsSidebar.remembered, max: SettingsSidebar.widest)
         } detail: {
             Group {
                 switch nav.pane {
@@ -118,58 +106,13 @@ struct SettingsView: View {
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background(Color(nsColor: .windowBackgroundColor))
-            .navigationTitle(nav.pane.title)
-            .toolbarBackground(.visible, for: .windowToolbar)
+            .navigationTitle(nav.pane == .about ? "" : nav.pane.title)
+            .toolbarBackground(nav.pane == .about ? .hidden : .visible, for: .windowToolbar)
         }
         .navigationSplitViewStyle(.balanced)
         .frame(minWidth: SettingsWindowController.minSize.width, maxWidth: SettingsWindowController.maxSize.width,
                minHeight: SettingsWindowController.minSize.height)
         .animation(nil, value: nav.pane)
-    }
-}
-
-/// One AppKit material behind both sidebar lists (separate list backgrounds would leave a seam).
-private struct SettingsSidebarMaterial: NSViewRepresentable {
-    func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = StableSidebarMaterialView()
-        view.material = .sidebar
-        view.blendingMode = .behindWindow
-        view.state = .followsWindowActiveState
-        return view
-    }
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        (view as? StableSidebarMaterialView)?.preserveSidebar()
-    }
-}
-
-/// Keeps the sidebar's toggle and animation native, but never collapses it just because the window got narrower.
-private final class StableSidebarMaterialView: NSVisualEffectView {
-    private weak var splitController: NSSplitViewController?
-
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        DispatchQueue.main.async { [weak self] in self?.preserveSidebar() }
-    }
-
-    func preserveSidebar() {
-        if let splitController { configure(splitController); return }
-        guard let root = window?.contentView else { return }
-        func find(in view: NSView) -> NSSplitViewController? {
-            if let split = view as? NSSplitView, let owner = split.delegate as? NSSplitViewController { return owner }
-            for child in view.subviews { if let found = find(in: child) { return found } }
-            return nil
-        }
-        if let owner = find(in: root) { configure(owner) }
-    }
-
-    private func configure(_ controller: NSSplitViewController) {
-        splitController = controller
-        for item in controller.splitViewItems where item.behavior == .sidebar {
-            item.minimumThickness = 200
-            item.maximumThickness = 200
-            item.canCollapseFromWindowResize = false
-            item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
-        }
     }
 }
 
@@ -334,7 +277,6 @@ private struct SegmentedPicker<Value: Hashable>: View {
 
 private struct GeneralPane: View {
     @ObservedObject private var settings = Settings.shared
-    @ObservedObject private var updater = Updater.shared
 
     var body: some View {
         SettingsPage {
@@ -359,16 +301,6 @@ private struct GeneralPane: View {
                               settings.autoSyncListening = on
                               if on { AudioSync.shared.requestPermissions() }
                           }))
-            }
-
-            SettingsCard("Updates") {
-                if updater.isAvailable {
-                    ToggleRow(symbol: "arrow.down.circle", tint: .green, title: "Check Automatically", isOn: $updater.automaticallyChecks)
-                }
-                SettingsRow(symbol: "shippingbox", tint: .secondary, title: "Version \(AboutPane.version)",
-                            subtitle: updater.isAvailable ? nil : "Builds from source don’t update themselves.") {
-                    Button("Check Now") { updater.checkForUpdates() }.disabled(!updater.isAvailable)
-                }
             }
 
             SettingsCard {
@@ -589,50 +521,7 @@ private struct PermissionsPane: View {
     }
 }
 
-// MARK: - About
-
-private struct AboutPane: View {
-    static var version: String {
-        let info = Bundle.main.infoDictionary
-        let short = info?["CFBundleShortVersionString"] as? String ?? "dev"
-        let build = info?["CFBundleVersion"] as? String
-        return build.map { $0 == short ? short : "\(short) (\($0))" } ?? short
-    }
-
-    private var repo: URL {
-        if let feed = Bundle.main.object(forInfoDictionaryKey: "SUFeedURL") as? String,
-           let range = feed.range(of: "/releases/"), let url = URL(string: String(feed[..<range.lowerBound])) { return url }
-        return URL(string: "https://github.com/the-shoemaker/Elyxar")!
-    }
-
-    var body: some View {
-        SettingsPage {
-            VStack(spacing: 6) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 96, height: 96)
-                Text("Elyxar").font(.system(size: 22, weight: .semibold))
-                Text("Version \(Self.version)").foregroundStyle(.secondary)
-                Text("Lyrics for whatever is playing on your Mac.").foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: .infinity)
-            .padding(.vertical, 12)
-
-            SettingsCard("Lyrics Come From") {
-                SettingsRow(symbol: "music.note.list", title: "LRCLIB", subtitle: "A free, open lyrics database.") {
-                    Link("lrclib.net", destination: URL(string: "https://lrclib.net")!)
-                }
-                SettingsRow(symbol: "cloud", title: "NetEase Cloud Music", subtitle: "Fallback when LRCLIB has nothing.") { EmptyView() }
-                SettingsRow(symbol: "doc.text", title: "Your Files", subtitle: "Imported or dropped on the window.") { EmptyView() }
-            }
-            SettingsCard {
-                SettingsRow(symbol: "chevron.left.forwardslash.chevron.right", title: "Source Code", subtitle: "Free and open source, MIT license.") {
-                    Link("GitHub", destination: repo)
-                }
-            }
-        }
-    }
-}
-
-private extension View {
+extension View {
     /// The system's own soft edge where content scrolls under the toolbar (macOS 26 and later).
     @ViewBuilder func nativeScrollEdge() -> some View {
         if #available(macOS 26, *) {
