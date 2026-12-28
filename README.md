@@ -20,7 +20,8 @@
   <a href="../../releases/latest"><b>Download</b></a> ·
   <a href="#install">Install</a> ·
   <a href="#features">Features</a> ·
-  <a href="#build-from-source">Build</a>
+  <a href="#build-from-source">Build</a> ·
+  <a href="https://nsbmedia.ch/apps/elyxar">Website</a>
 </p>
 
 <p align="center">
@@ -165,6 +166,8 @@ includes it. If you find a song with wrong or missing lyrics, contributing to LR
   name of the file). Turning off Check Automatically under About stops the last two.
 - Listen & Sync recognizes the words on your Mac. For languages macOS can't do there, it uses Apple's
   servers. The sound is never stored.
+
+The [full privacy policy](https://nsbmedia.ch/datenschutz/elyxar) is on the website, in German and English.
 
 ## Build from source
 

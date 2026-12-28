@@ -32,7 +32,7 @@ struct AboutPage: View {
             .init("Updates", "Elyxar asks GitHub whether there’s a new version. You can turn that off on the About page."),
             .init("Notices", "Once a day at most, when you open Elyxar, it looks for notices about important updates and new features on nsbmedia.ch. The server receives your IP address and the name of the file, nothing else about you or your Mac. This stops too when you turn off Check Automatically."),
         ],
-        policy: nil,
+        policy: URL(string: "https://nsbmedia.ch/datenschutz/elyxar"),
         credits: [
             .init("LRCLIB", "Most lyrics come from here: a free, open database anyone can add to.", terms: "Lyrics belong to their authors", url: URL(string: "https://lrclib.net")),
             .init("NetEase Cloud Music", "Asked when LRCLIB has nothing, or nothing as well timed.", terms: "Lyrics belong to their authors", url: URL(string: "https://music.163.com")),
