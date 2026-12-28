@@ -109,7 +109,8 @@ fi
 echo "› GitHub release v$VERSION"
 NOTES=(--generate-notes)
 [[ -f "$ROOT/release-notes/$VERSION.md" ]] && NOTES=(--notes-file "$ROOT/release-notes/$VERSION.md")
-gh release create "v$VERSION" "$ZIP" "$DIST/appcast.xml" --repo "$GITHUB_REPO" \
+cp "$ZIP" "$DIST/Elyxar.zip"   # the same name in every release, for links that always get the newest one
+gh release create "v$VERSION" "$ZIP" "$DIST/Elyxar.zip" "$DIST/appcast.xml" --repo "$GITHUB_REPO" \
   --target "$(git rev-parse HEAD)" --title "Elyxar $VERSION" "${NOTES[@]}"
 
 echo "› Homebrew tap"
@@ -123,4 +124,5 @@ git -C "$TAP" -c user.name="$(git config user.name)" \
 git -C "$TAP" -c credential.helper= -c 'credential.helper=!gh auth git-credential' push
 
 echo "✓ Released Elyxar $VERSION"
-echo "  brew install --cask ${HOMEBREW_TAP%%/*}/tap/elyxar"
+T="${HOMEBREW_TAP%%/*}/tap"
+echo "  brew tap $T && brew trust --cask $T/elyxar && brew install --cask $T/elyxar"

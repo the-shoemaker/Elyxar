@@ -53,9 +53,11 @@ The update feed embeds these notes, so it does not depend on a separate notes do
 ## What ships
 
 - `Elyxar-<version>.zip`: the notarized, stapled app (hardened runtime).
+- `Elyxar.zip`: the same file under a name that never changes, so
+  `https://github.com/<repo>/releases/latest/download/Elyxar.zip` always gets the newest version.
 - `appcast.xml`: the Sparkle feed, signed with the EdDSA key. The app reads it from
   `https://github.com/<repo>/releases/latest/download/appcast.xml`.
 - `Casks/elyxar.rb` in the tap, from `packaging/homebrew/elyxar.rb`.
 
 The official homebrew/cask repo only accepts apps with some popularity (stars, forks, watchers).
-Until then, the tap works the same: `brew install --cask you/tap/elyxar`.
+Until then there's the tap. The README has the three commands for it.

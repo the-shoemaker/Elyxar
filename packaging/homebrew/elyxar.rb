@@ -22,8 +22,8 @@ cask "elyxar" do
 
   zap trash: [
     "~/Library/Application Support/Elyxar",
-    "~/Library/Caches/Elyxar",
     "~/Library/Caches/app.elyxar.Elyxar",
+    "~/Library/Caches/Elyxar",
     "~/Library/HTTPStorages/app.elyxar.Elyxar",
     "~/Library/Preferences/app.elyxar.Elyxar.plist",
   ]
