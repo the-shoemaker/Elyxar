@@ -26,6 +26,8 @@ scripts/build.sh --run    # ... and launches it
     demo song.
 - After a change, build, relaunch and look at the result (snapshots or the dump aids) before calling
   it done.
+- The user's Mac always has the newest build in `~/Applications/Elyxar.app`. A finished change ends with `scripts/build.sh`
+  there, a release with the published, notarized app. If Elyxar was running, start it again afterwards.
 
 ## Versions: bump them with every shipped change
 
