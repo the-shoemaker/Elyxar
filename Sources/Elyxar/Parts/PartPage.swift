@@ -10,7 +10,7 @@ struct PartPage<Content: View>: View {
     /// `showsTitle: false` for a page such as About, which has its own start and puts `.partTopMarker()` on its name.
     init(_ title: LocalizedStringResource, showsTitle: Bool = true, @ViewBuilder content: () -> Content) { self.title = title.text; self.showsTitle = showsTitle; self.content = content() }
     @_disfavoredOverload
-    init(_ title: String, showsTitle: Bool = true, @ViewBuilder content: () -> Content) { self.title = title; self.showsTitle = showsTitle; self.content = content() }
+    init<S: StringProtocol>(_ title: S, showsTitle: Bool = true, @ViewBuilder content: () -> Content) { self.title = String(title); self.showsTitle = showsTitle; self.content = content() }
 
     var body: some View {
         ScrollView {

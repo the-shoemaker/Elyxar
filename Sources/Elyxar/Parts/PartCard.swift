@@ -18,14 +18,17 @@ import SwiftUI
 /// Rows on a card with fine lines between them. The title stands above it, a note below.
 struct PartCard<Rows: View>: View {
     private let title: String?, note: String?, icons: Bool, rows: Rows
+    /// Symbols grow with the text on an iPhone, and the lines move along.
+    @ScaledMetric(relativeTo: .body) private var icon = PartStyle.icon
 
     /// `icons`: the rows start with a symbol, so the lines start at the text. Either every row of a card has one or none.
     init(_ title: LocalizedStringResource? = nil, note: LocalizedStringResource? = nil, icons: Bool = false, @ViewBuilder rows: () -> Rows) {
         self.title = title?.text; self.note = note?.text; self.icons = icons; self.rows = rows()
     }
+    /// For texts that are translated already. Generic like Apple's own, or the compiler takes it for "Text" in quotes too and nothing is translated.
     @_disfavoredOverload
-    init(_ title: String?, note: String? = nil, icons: Bool = false, @ViewBuilder rows: () -> Rows) {
-        self.title = title; self.note = note; self.icons = icons; self.rows = rows()
+    init<S: StringProtocol>(_ title: S?, note: S? = nil, icons: Bool = false, @ViewBuilder rows: () -> Rows) {
+        self.title = title.map { String($0) }; self.note = note.map { String($0) }; self.icons = icons; self.rows = rows()
     }
 
     var body: some View {
@@ -33,7 +36,7 @@ struct PartCard<Rows: View>: View {
             if let title { Text(title).font(.headline).padding(.horizontal, PartStyle.inset).accessibilityAddTraits(.isHeader) }
             PartEach(rows) { row, isFirst in
                 VStack(spacing: 0) {
-                    if !isFirst { Divider().padding(.leading, PartStyle.inset + (icons ? PartStyle.icon + 12 : 0)).padding(.trailing, PartStyle.inset) }
+                    if !isFirst { Divider().padding(.leading, PartStyle.inset + (icons ? icon + 12 : 0)).padding(.trailing, PartStyle.inset) }
                     row.padding(.horizontal, PartStyle.inset).padding(.vertical, 7)
                         .frame(maxWidth: .infinity, minHeight: PartStyle.rowHeight, alignment: .leading)
                 }
@@ -153,27 +156,37 @@ struct PartToggleStyle: ToggleStyle {
 }
 
 struct PartContentStyle: LabeledContentStyle {
-    func makeBody(configuration c: Configuration) -> some View {
+    func makeBody(configuration c: Configuration) -> some View { PartContentRow(row: c) }
+}
+private struct PartContentRow: View {
+    let row: LabeledContentStyleConfiguration
+    @Namespace private var pair
+    var body: some View {
         PartRow {
-            PartRowText { c.label }
-            HStack(spacing: 8) { c.content }.foregroundStyle(.secondary).multilineTextAlignment(.trailing)
+            // Never combined into one: VoiceOver could then no longer type in a field, and a second button wouldn't exist for it.
+            PartRowText { row.label }.accessibilityElement(children: .combine).accessibilityLabeledPair(role: .label, id: 0, in: pair)
+            HStack(spacing: 8) { row.content }.foregroundStyle(.secondary).multilineTextAlignment(.trailing).accessibilityLabeledPair(role: .content, id: 0, in: pair)
         }
-        .accessibilityElement(children: .combine)
     }
 }
 
 /// Symbols of all rows in one column, however wide each one is.
 struct PartLabelStyle: LabelStyle {
     func makeBody(configuration c: Configuration) -> some View {
-        HStack(spacing: 12) { c.icon.font(PartIcon.font).frame(width: PartStyle.icon).accessibilityHidden(true); c.title }
+        HStack(spacing: 12) { PartSymbol { c.icon }; c.title }
     }
 }
-private enum PartIcon {
+/// The symbol in front of a row, always in a column of the same width.
+struct PartSymbol<Icon: View>: View {
+    @ViewBuilder var icon: Icon
+    @ScaledMetric(relativeTo: .body) private var width = PartStyle.icon
     #if os(macOS)
-    static let font = Font.system(size: 15)
+    private let font = Font.system(size: 15)
     #else
-    static let font = Font.body
+    private let font = Font.body
     #endif
+    init(@ViewBuilder icon: () -> Icon) { self.icon = icon() }
+    var body: some View { icon.font(font).frame(width: width).accessibilityHidden(true) }
 }
 
 /// A choice as a menu. With `segmented`, all options side by side where there is room for them, otherwise the menu as well.
@@ -183,8 +196,8 @@ struct PartPicker<Value: Hashable, Options: View>: View {
         self.title = title.text; self.note = note?.text; self.segmented = segmented; self.selection = selection; self.options = options()
     }
     @_disfavoredOverload
-    init(_ title: String, note: String? = nil, segmented: Bool = false, selection: Binding<Value>, @ViewBuilder options: () -> Options) {
-        self.title = title; self.note = note; self.segmented = segmented; self.selection = selection; self.options = options()
+    init<S: StringProtocol>(_ title: S, note: S? = nil, segmented: Bool = false, selection: Binding<Value>, @ViewBuilder options: () -> Options) {
+        self.title = String(title); self.note = note.map { String($0) }; self.segmented = segmented; self.selection = selection; self.options = options()
     }
     var body: some View {
         PartRow {
@@ -196,6 +209,8 @@ struct PartPicker<Value: Hashable, Options: View>: View {
         Picker(title, selection: selection) { options }.labelsHidden().fixedSize()
         #if os(iOS)
             .tint(.secondary)
+            // The menu's own margin, so that its text ends where the switches and values above and below do.
+            .padding(.trailing, segmented ? 0 : -12)
         #endif
     }
 }
@@ -204,11 +219,11 @@ struct PartPicker<Value: Hashable, Options: View>: View {
 struct PartSlider: View {
     private let title: String, note: String?, value: Binding<Double>, range: ClosedRange<Double>, step: Double?, text: (Double) -> String
     init(_ title: LocalizedStringResource, note: LocalizedStringResource? = nil, value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, text: @escaping (Double) -> String) {
-        self.init(title.text, note: note?.text, value: value, in: range, step: step, text: text)
+        self.title = title.text; self.note = note?.text; self.value = value; self.range = range; self.step = step; self.text = text
     }
     @_disfavoredOverload
-    init(_ title: String, note: String? = nil, value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, text: @escaping (Double) -> String) {
-        self.title = title; self.note = note; self.value = value; self.range = range; self.step = step; self.text = text
+    init<S: StringProtocol>(_ title: S, note: S? = nil, value: Binding<Double>, in range: ClosedRange<Double>, step: Double? = nil, text: @escaping (Double) -> String) {
+        self.title = String(title); self.note = note.map { String($0) }; self.value = value; self.range = range; self.step = step; self.text = text
     }
     /// Rounded here and not by the slider, which would draw a mark for every step.
     private var rounded: Binding<Double> {
@@ -252,9 +267,9 @@ struct PartLink: View {
     init(_ title: LocalizedStringResource, _ symbol: String? = nil, value: String? = nil, page: String) { self.init(ready: title.text, symbol, value, .page(page)) }
     init(_ title: LocalizedStringResource, _ symbol: String? = nil, url: URL) { self.init(ready: title.text, symbol, nil, .web(url)) }
     init(_ title: LocalizedStringResource, _ symbol: String? = nil, action: @escaping () -> Void) { self.init(ready: title.text, symbol, nil, .action(action)) }
-    @_disfavoredOverload init(_ title: String, _ symbol: String? = nil, value: String? = nil, page: String) { self.init(ready: title, symbol, value, .page(page)) }
-    @_disfavoredOverload init(_ title: String, _ symbol: String? = nil, url: URL) { self.init(ready: title, symbol, nil, .web(url)) }
-    @_disfavoredOverload init(_ title: String, _ symbol: String? = nil, action: @escaping () -> Void) { self.init(ready: title, symbol, nil, .action(action)) }
+    @_disfavoredOverload init<S: StringProtocol>(_ title: S, _ symbol: String? = nil, value: String? = nil, page: String) { self.init(ready: String(title), symbol, value, .page(page)) }
+    @_disfavoredOverload init<S: StringProtocol>(_ title: S, _ symbol: String? = nil, url: URL) { self.init(ready: String(title), symbol, nil, .web(url)) }
+    @_disfavoredOverload init<S: StringProtocol>(_ title: S, _ symbol: String? = nil, action: @escaping () -> Void) { self.init(ready: String(title), symbol, nil, .action(action)) }
 
     var body: some View {
         Button {

@@ -91,7 +91,6 @@
 "Elyxar understands LRC, enhanced LRC, TTML, SRT and plain text files." = "Elyxar versteht LRC, erweitertes LRC, TTML, SRT und einfache Textdateien.";
 "Save the lyrics shown for this song" = "Sichert den angezeigten Songtext";
 "Save" = "Sichern";
-"macOS didn’t allow the change." = "macOS hat die Änderung nicht erlaubt.";
 "Updates aren’t set up in this build" = "Diese Version kann keine Updates laden";
 "Download Elyxar from its GitHub releases to get updates." = "Lade Elyxar von GitHub, um Updates zu bekommen.";
 
@@ -143,8 +142,6 @@
 
 /* Settings: General */
 "Open at Login" = "Beim Anmelden öffnen";
-"Still off in System Settings, under Login Items." = "Noch aus in den Systemeinstellungen unter Anmeldeobjekte.";
-"Open Settings" = "Einstellungen öffnen";
 "Show Welcome Again" = "Willkommen nochmals zeigen";
 "Show" = "Anzeigen";
 
@@ -167,8 +164,9 @@
 "Widget" = "Widget";
 "A small floating strip that snaps to screen corners." = "Ein kleiner schwebender Streifen, der in den Ecken einrastet.";
 "The regular lyrics window, with the player beside wide windows." = "Das normale Fenster, mit dem Player daneben, wenn es breit ist.";
+"Show Lyrics in the Widget" = "Songtext im Widget zeigen";
+"Show Lyrics in the Window" = "Songtext im Fenster zeigen";
 "In Use Now" = "Gerade in Gebrauch";
-"Not in Use" = "Nicht in Gebrauch";
 "Switch Between Window and Widget" = "Zwischen Fenster und Widget wechseln";
 "Darkness" = "Dunkelheit";
 "Blur" = "Weichzeichnen";
@@ -191,21 +189,17 @@
 
 /* Settings: Shortcuts */
 "Global Shortcuts" = "Überall gültig";
-"Click a shortcut and press the keys, then Return to save or Esc to cancel. Hover to remove one. A time like “5 s” switches back by itself; pressing the shortcut again switches back right away." = "Klick auf einen Kurzbefehl und drück die Tasten, dann Return zum Sichern oder Esc zum Abbrechen. Zum Entfernen fährst du darüber. Mit einer Zeit wie «5 s» schaltet er von selbst zurück, nochmals gedrückt sofort.";
+"Click a shortcut and press the keys, then Return to save or Esc to cancel. A time like “5 s” switches back by itself; pressing the shortcut again switches back right away." = "Klick auf einen Kurzbefehl und drück die Tasten, dann Return zum Sichern oder Esc zum Abbrechen. Mit einer Zeit wie «5 s» schaltet er von selbst zurück, nochmals gedrückt sofort.";
 "In the Lyrics Window" = "Im Songtextfenster";
 "Pin on Top" = "In den Vordergrund";
 "Show Timing Control" = "Timing-Regler zeigen";
 "Stays" = "Bleibt";
 "How long the timing control stays visible" = "Wie lange der Timing-Regler sichtbar bleibt";
 "Switch back automatically after a while" = "Nach einer Weile von selbst zurückschalten";
-"Type shortcut…" = "Tasten drücken …";
-"None" = "Keiner";
 "Space" = "Leertaste";
 "↩ save · esc cancel" = "↩ sichern · Esc abbrechen";
 "Add ⌘, ⌃ or ⌥" = "Mit ⌘, ⌃ oder ⌥";
 "Used by %@ · ↩ to move it here" = "Schon bei «%@» · ↩ übernehmen";
-"Used by another app" = "Von einer anderen App benutzt";
-"Remove shortcut" = "Kurzbefehl entfernen";
 
 /* Settings: Covers */
 "Find Missing Covers Online" = "Fehlende Cover im Internet suchen";
@@ -221,16 +215,7 @@
 /* Settings: Permissions */
 "Speech Recognition" = "Spracherkennung";
 "System Audio Recording" = "Systemaudio-Aufnahme";
-"Recognises sung words on this Mac." = "Erkennt gesungene Wörter auf diesem Mac.";
-"Lets Elyxar hear the music to line up lyrics." = "Lässt Elyxar die Musik hören, um den Text abzugleichen.";
-"Only needed to line lyrics up automatically. Audio is processed on this Mac and never stored." = "Nur nötig, damit sich Songtexte automatisch abgleichen. Der Ton wird auf diesem Mac verarbeitet und nie gespeichert.";
-"Off. Ask again, or turn it on in System Settings." = "Aus. Frag nochmals oder schalte es in den Systemeinstellungen ein.";
-"Allow" = "Erlauben";
-"Allowed" = "Erlaubt";
-"Ask Again" = "Nochmals fragen";
-"Just Changed Something?" = "Gerade etwas geändert?";
-"Permission granted. Restart Elyxar so macOS applies it." = "Erlaubt. Starte Elyxar neu, damit macOS es übernimmt.";
-"Recheck" = "Nochmals prüfen";
+"Only needed to line lyrics up automatically." = "Nur nötig, damit sich Songtexte automatisch abgleichen.";
 "Restart Elyxar" = "Elyxar neu starten";
 
 /* About */

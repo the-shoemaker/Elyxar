@@ -11,9 +11,6 @@ final class Permissions: ObservableObject {
         case speech, audio
         var id: String { rawValue }
         var title: String { self == .speech ? String(localized: "Speech Recognition") : String(localized: "System Audio Recording") }
-        var detail: String {
-            self == .speech ? String(localized: "Recognises sung words on this Mac.") : String(localized: "Lets Elyxar hear the music to line up lyrics.")
-        }
         var symbol: String { self == .speech ? "waveform.and.mic" : "speaker.wave.2" }
         var tccService: String { self == .speech ? "kTCCServiceSpeechRecognition" : "kTCCServiceAudioCapture" }
         var tccutilName: String { self == .speech ? "SpeechRecognition" : "AudioCapture" }
@@ -87,14 +84,16 @@ final class Permissions: ObservableObject {
     }
 
     /// Clears a stuck/denied decision so macOS asks again, then asks.
-    func resetAndRequest(_ kind: Kind) {
-        let process = Process()
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
-        process.arguments = ["reset", kind.tccutilName, Bundle.main.bundleIdentifier ?? "app.elyxar.Elyxar"]
-        process.terminationHandler = { _ in
-            DispatchQueue.main.async { self.refresh(); self.request(kind) }
+    func resetAndRequest(_ kind: Kind) async {
+        await withCheckedContinuation { done in
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: "/usr/bin/tccutil")
+            process.arguments = ["reset", kind.tccutilName, Bundle.main.bundleIdentifier ?? "app.elyxar.Elyxar"]
+            process.terminationHandler = { _ in
+                DispatchQueue.main.async { self.refresh(); self.request(kind) { done.resume() } }
+            }
+            do { try process.run() } catch { done.resume() }
         }
-        try? process.run()
     }
 
     func openSettings(_ kind: Kind) {
@@ -105,14 +104,5 @@ final class Permissions: ObservableObject {
 
     func requestAll() {
         request(.speech) { self.request(.audio) }
-    }
-
-    static func relaunch() {
-        let path = Bundle.main.bundlePath
-        let task = Process()
-        task.executableURL = URL(fileURLWithPath: "/bin/sh")
-        task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"\(path)\""]
-        try? task.run()
-        NSApp.terminate(nil)
     }
 }

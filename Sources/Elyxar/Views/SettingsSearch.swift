@@ -52,7 +52,7 @@ func settingsEntries() -> [PartEntry] {
                   also: kind == .speech ? "voice, words, allow, access, listen & sync, Stimme, Sprache, Wörter, erlauben, Zugriff"
                                         : "sound, microphone, allow, access, listen & sync, Ton, Mikrofon, erlauben, Zugriff", spot: "permission " + kind.rawValue)
     }
-    PartEntry("Recheck", page: "permissions", also: "refresh, restart, relaunch, not working, granted, just changed something, neu starten, Neustart, funktioniert nicht, erlaubt", spot: "recheck")
+    PartEntry("Restart Elyxar", page: "permissions", also: "relaunch, not working, granted, just allowed something, neu starten, Neustart, funktioniert nicht, erlaubt", spot: "restart")
 
     PartEntry("About", page: "about", also: "app info, build, version, Über, Info, Version")
     if Updater.shared.isAvailable {

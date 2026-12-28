@@ -51,6 +51,7 @@ enum Screens {
 
     private static func permission(_ kind: Permissions.Kind, _ reason: String) -> AppPermission {
         AppPermission(id: kind.rawValue, symbol: kind.symbol, title: kind.title, reason: reason, isOptional: true, pane: kind.settingsAnchor,
+            askAgain: { await Permissions.shared.resetAndRequest(kind) },
             status: {
                 Permissions.shared.refresh()
                 switch Permissions.shared.states[kind] ?? .notAsked {

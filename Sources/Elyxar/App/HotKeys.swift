@@ -197,7 +197,6 @@ final class HotKeyCenter: ObservableObject {
 }
 
 /// Click to record: hold modifiers and press a key, then Return to save or Esc to cancel.
-/// Hover shows an × to remove the shortcut.
 struct ShortcutRecorder: View {
     let action: HotKeyAction
     @ObservedObject private var center = HotKeyCenter.shared
@@ -220,57 +219,11 @@ struct ShortcutRecorder: View {
                     .fixedSize()
                     .transition(.opacity)
             }
-            Button { recording ? cancel() : begin() } label: {
-                HStack(spacing: 4) {
-                    Text(label)
-                    if taken { Image(systemName: "exclamationmark.triangle").accessibilityLabel("Used by another app") }
-                }
-                .font(.system(size: 12, weight: .medium, design: .rounded))
-                .foregroundStyle(labelColor)
-                .frame(minWidth: 104)
-                .padding(.vertical, 4)
-                .padding(.horizontal, 8)
-                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(recording ? 0.14 : 0.07)))
-                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                    .strokeBorder(recording ? Color.primary.opacity(0.5) : .clear, lineWidth: 1))
-                .contentTransition(.opacity)
-            }
-            .buttonStyle(.plain)
-            .overlay(alignment: .trailing) {
-                // Remove (only on hover, only when there is something to remove).
-                if hovering && !recording && current != nil {
-                    Button { center.set(nil, for: action) } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55))
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.trailing, 5)
-                    .help("Remove shortcut")
-                    .transition(.opacity)
-                }
-            }
+            PartShortcut(current?.display, held: pending?.display ?? Shortcut.modifierSymbols(liveModifiers), isRecording: recording,
+                         isTaken: center.unavailable.contains(action), record: begin, stop: cancel, remove: { center.set(nil, for: action) })
+                .onHover { hovering = $0 }
         }
-        .onHover { hovering = $0 }
-        .animation(.easeInOut(duration: 0.15), value: hovering)
-        .animation(.easeInOut(duration: 0.15), value: label)
         .animation(.easeInOut(duration: 0.2), value: hint)
-        .onDisappear { cancel() }
-    }
-
-    /// macOS or another app already has it, so it does nothing here.
-    private var taken: Bool { !recording && current != nil && center.unavailable.contains(action) }
-
-    private var label: String {
-        if recording {
-            if let pending { return pending.display }
-            let mods = Shortcut.modifierSymbols(liveModifiers)
-            return mods.isEmpty ? String(localized: "Type shortcut…") : mods + "…"
-        }
-        return current?.display ?? String(localized: "None")
-    }
-
-    private var labelColor: Color {
-        if recording { return pending == nil ? Color.primary.opacity(0.6) : .primary }
-        return current == nil ? Color.primary.opacity(0.4) : Color.primary.opacity(0.9)
     }
 
     private func begin() {
@@ -285,8 +238,8 @@ struct ShortcutRecorder: View {
                 liveModifiers = Shortcut.carbonModifiers(event.modifierFlags)
                 return nil
             case .leftMouseDown:
-                // Clicking anywhere else cancels.
-                DispatchQueue.main.async { if recording { cancel() } }
+                // Clicking anywhere else cancels. The field itself has its own button for that.
+                if !hovering { DispatchQueue.main.async { if recording { cancel() } } }
                 return event
             default:
                 break

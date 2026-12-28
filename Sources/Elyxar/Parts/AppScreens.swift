@@ -24,7 +24,7 @@ struct AppScreenPoint: Identifiable {
     init(_ symbol: String, _ title: String, _ text: String) { self.symbol = symbol; self.title = title; self.text = text }
 }
 
-enum AppPermissionStatus { case notAsked, allowed, denied, needsRestart }
+enum AppPermissionStatus: Sendable { case notAsked, allowed, denied, needsRestart }
 
 /// One permission. The app brings its own `status` and `request`, so this file never touches a camera or microphone interface
 /// an app doesn't use (Apple rejects apps that mention them without a reason).
@@ -33,6 +33,8 @@ struct AppPermission: Identifiable {
     var isOptional = false
     /// Mac: the pane in System Settings, for example "Privacy_Microphone".
     var pane: String?
+    /// Mac, for an app that can make the system forget a "no" and ask once more.
+    var askAgain: (@MainActor () async -> Void)?
     let status: @MainActor () async -> AppPermissionStatus
     /// Shows the system's own question.
     let request: @MainActor () async -> Void
@@ -316,7 +318,7 @@ final class AppScreens: ObservableObject {
 struct AppScreenWords {
     var welcome = "Welcome to %@", next = "Continue", start = "Get Started", done = "Done", later = "Not Now", close = "Close"
     var setup = "Set up %@", setupLine = "You can change all of this later in the settings."
-    var allow = "Allow…", settings = "Open Settings", allowed = "Allowed", optional = "Optional", restart = "Restart App"
+    var allow = "Allow…", settings = "Open Settings", allowed = "Allowed", optional = "Optional", restart = "Restart App", again = "Ask Again", turnOn = "Turn On…"
     var denied = "This is switched off. You can turn it on in the system settings."
     var notifications = "Notifications", accessibility = "Accessibility"
     var update = "Update", updateTitle = "A new version is here", updateText = "Version %@ of %@ is ready."
@@ -325,7 +327,7 @@ struct AppScreenWords {
     static let german = AppScreenWords(
         welcome: "Willkommen bei %@", next: "Weiter", start: "Los geht’s", done: "Fertig", later: "Nicht jetzt", close: "Schliessen",
         setup: "%@ einrichten", setupLine: "Das alles kannst du später in den Einstellungen ändern.",
-        allow: "Erlauben …", settings: "Einstellungen öffnen", allowed: "Erlaubt", optional: "Freiwillig", restart: "App neu starten",
+        allow: "Erlauben …", settings: "Einstellungen öffnen", allowed: "Erlaubt", optional: "Freiwillig", restart: "App neu starten", again: "Nochmals fragen", turnOn: "Einschalten …",
         denied: "Das ist ausgeschaltet. Du kannst es in den Systemeinstellungen einschalten.",
         notifications: "Mitteilungen", accessibility: "Bedienungshilfen",
         update: "Aktualisieren", updateTitle: "Es gibt eine neue Version", updateText: "Version %@ von %@ ist da.",
@@ -339,7 +341,7 @@ struct AppScreenWords {
 
 /// Follows the permissions while they are on screen, also after a visit to the system settings.
 @MainActor
-private final class PermissionList: ObservableObject {
+final class AppPermissionList: ObservableObject {
     let all: [AppPermission]
     @Published var status: [String: AppPermissionStatus] = [:]
     @Published private var asked: Set<String> = []
@@ -348,11 +350,21 @@ private final class PermissionList: ObservableObject {
 
     func refresh() async { for p in all { let s = await p.status(); if status[p.id] != s { status[p.id] = s } } }
     func follow() async { while !Task.isCancelled { await refresh(); try? await Task.sleep(for: .seconds(1)) } }
-    func ask(_ p: AppPermission) async { await p.request(); asked.insert(p.id); await refresh() }
+    func ask(_ p: AppPermission) async { visits += 1; await p.request(); asked.insert(p.id); await refresh() }
+    func askAgain(_ p: AppPermission) async { visits += 1; await p.askAgain?(); await refresh() }
+    func openSettings(_ p: AppPermission) { visits += 1; Self.openSettings(p) }
+    /// Goes up whenever a button leads to the system, where something may change soon.
+    @Published private(set) var visits = 0
+    /// For a settings page, which can stay open all day: asks once, and every second only for the three minutes after a button was pressed.
+    func followForAWhile() async {
+        await refresh()
+        guard visits > 0 else { return }
+        for _ in 0..<180 { try? await Task.sleep(for: .seconds(1)); if Task.isCancelled { return }; await refresh() }
+    }
     /// The system asks only once. After that, only its settings help.
     func needsSettings(_ p: AppPermission) -> Bool { status[p.id] == .denied || status[p.id] == .notAsked && asked.contains(p.id) }
 
-    static func openSettings(_ p: AppPermission) {
+    private static func openSettings(_ p: AppPermission) {
         #if os(macOS)
         let pane = p.id == "notifications" ? "com.apple.Notifications-Settings.extension" : "com.apple.preference.security?" + (p.pane ?? "")
         if let url = URL(string: "x-apple.systempreferences:" + pane) { NSWorkspace.shared.open(url) }
@@ -370,10 +382,57 @@ private final class PermissionList: ObservableObject {
     #endif
 }
 
+/// The name of a permission, and that it's optional if it is.
+struct AppPermissionName: View {
+    let permission: AppPermission
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Text(permission.title)
+            if permission.isOptional { Text(AppScreenWords.current.optional).font(.caption).fontWeight(.regular).foregroundStyle(.secondary) }
+        }
+    }
+}
+
+/// How a permission stands: the green checkmark, or the one button that helps. The same in the welcome screen and in the settings.
+struct AppPermissionEnd: View {
+    @ObservedObject var list: AppPermissionList
+    let permission: AppPermission
+    private var words: AppScreenWords { .current }
+    var body: some View {
+        switch list.status[permission.id] {
+        case nil: Color.clear.frame(width: 1, height: 1)
+        case .allowed: PartStatus(words.allowed, .good)
+        #if os(macOS)
+        case .needsRestart: Button(words.restart) { AppPermissionList.restart() }
+        #endif
+        default:
+            if list.needsSettings(permission) {
+                #if os(macOS)
+                if permission.askAgain != nil {
+                    ViewThatFits(in: .horizontal) { HStack(spacing: 8) { again; settings }; VStack(alignment: .trailing, spacing: 6) { again; settings } }
+                } else { settings }
+                #else
+                settings
+                #endif
+            } else { Button(ask) { Task { await list.ask(permission) } } }
+        }
+    }
+    /// Apple doesn't want an "Allow" of our own before the system's on an iPhone.
+    private var ask: String {
+        #if os(macOS)
+        words.allow
+        #else
+        words.turnOn
+        #endif
+    }
+    private var again: some View { Button(words.again) { Task { await list.askAgain(permission) } } }
+    private var settings: some View { Button(words.settings) { list.openSettings(permission) } }
+}
+
 struct AppScreenView: View {
     @ObservedObject var screens: AppScreens
     let screen: AppScreens.Screen
-    @StateObject private var list: PermissionList
+    @StateObject private var list: AppPermissionList
     @Environment(\.openURL) private var openURL
     @Environment(\.self) private var environment
     #if os(macOS)
@@ -385,8 +444,8 @@ struct AppScreenView: View {
 
     init(screens: AppScreens, screen: AppScreens.Screen) {
         self.screens = screens; self.screen = screen
-        if case .permission(let p) = screen { _list = StateObject(wrappedValue: PermissionList([p])) }
-        else { _list = StateObject(wrappedValue: PermissionList(screens.about.permissions)) }
+        if case .permission(let p) = screen { _list = StateObject(wrappedValue: AppPermissionList([p])) }
+        else { _list = StateObject(wrappedValue: AppPermissionList(screens.about.permissions)) }
     }
 
     var body: some View {
@@ -453,21 +512,12 @@ struct AppScreenView: View {
         HStack(alignment: .center, spacing: 12) {
             Image(systemName: p.symbol).font(.system(size: 17)).foregroundStyle(.tint).frame(width: 24).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                HStack(spacing: 6) {
-                    Text(p.title).fontWeight(.medium)
-                    if p.isOptional { Text(words.optional).font(.caption).foregroundStyle(.secondary) }
-                }
+                AppPermissionName(permission: p).fontWeight(.medium)
                 Text(p.reason).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             }
             .accessibilityElement(children: .combine)
             Spacer(minLength: 8)
-            switch list.status[p.id] {
-            case .allowed: Image(systemName: "checkmark.circle.fill").font(.system(size: 18)).foregroundStyle(.green).accessibilityLabel(words.allowed)
-            case .needsRestart: Button(words.restart) { PermissionList.restart() }
-            default:
-                if list.needsSettings(p) { Button(words.settings) { PermissionList.openSettings(p) } }
-                else { Button(words.allow) { Task { await list.ask(p) } } }
-            }
+            AppPermissionEnd(list: list, permission: p)
         }
         .padding(12)
     }
@@ -493,7 +543,7 @@ struct AppScreenView: View {
             Image(systemName: p.symbol).font(.system(size: 64, weight: .medium)).foregroundStyle(.tint).frame(height: 110).accessibilityHidden(true)
         } buttons: {
             if last && list.status[p.id] == .allowed { main(words.done, action: then) }
-            else if last && off { main(words.settings) { PermissionList.openSettings(p) }; second(words.close) }
+            else if last && off { main(words.settings) { list.openSettings(p) }; second(words.close) }
             else { main(words.next) { Task { await list.ask(p); if !last || list.status[p.id] == .allowed { then() } } } }
         }
     }

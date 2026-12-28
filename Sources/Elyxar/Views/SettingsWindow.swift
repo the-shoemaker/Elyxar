@@ -41,39 +41,16 @@ struct SettingsRoot: View {
     }
 }
 
-// MARK: - Building blocks
-
-/// Two buttons side by side, or on top of each other where the page is too narrow for their titles.
-private struct ButtonPair<Content: View>: View {
-    @ViewBuilder var content: Content
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack { content }.fixedSize()
-            VStack(alignment: .trailing, spacing: 6) { content }.fixedSize()
-        }
-    }
-}
-
 // MARK: - General
 
 private struct GeneralPage: View {
-    @ObservedObject private var login = LoginItem.shared
-
     var body: some View {
         PartPage("General") {
             PartCard {
-                Toggle(isOn: Binding(get: { login.isOn }, set: { login.set($0) })) {
-                    Text("Open at Login")
-                    if let problem = login.problem { Text(verbatim: problem) }
-                }
-                .partSpot("login")
-                if login.needsApproval {
-                    LabeledContent("Still off in System Settings, under Login Items.") { Button("Open Settings") { login.openSystemSettings() } }
-                }
+                PartLogin()
                 LabeledContent("Show Welcome Again") { Button("Show") { Screens.shared.show(.welcome) } }.partSpot("welcome")
             }
         }
-        .onAppear { login.refresh() }
     }
 }
 
@@ -86,7 +63,7 @@ private struct LyricsPage: View {
         PartPage("Lyrics") {
             PartCard(note: "Not Synced shows the lyrics as a plain list you scroll yourself. Duets keep each singer on their own side.") {
                 PartPicker("Sync", segmented: true, selection: $settings.syncMode) { ForEach(SyncMode.allCases) { Text(verbatim: $0.title).tag($0) } }.partSpot("sync")
-                PartPicker("Display", note: settings.syncOff ? "Only while the lyrics are synced." : nil, segmented: true, selection: $settings.displayMode) { ForEach(DisplayMode.allCases) { Text(verbatim: $0.title).tag($0) } }
+                PartPicker("Display", note: settings.syncOff ? .ready(String(localized: "Only while the lyrics are synced.")) : nil, segmented: true, selection: $settings.displayMode) { ForEach(DisplayMode.allCases) { Text(verbatim: $0.title).tag($0) } }
                     .disabled(settings.syncOff).partSpot("display")
                 PartPicker("Alignment", segmented: true, selection: $settings.alignment) { ForEach(LyricsAlignment.allCases) { Text(verbatim: $0.title).tag($0) } }.partSpot("alignment")
             }
@@ -125,10 +102,9 @@ private struct AppearancePage: View {
                            note: widget ? "A small floating strip that snaps to screen corners." : "The regular lyrics window, with the player beside wide windows.",
                            segmented: true, selection: $widget) { Text("Window").tag(false); Text("Widget").tag(true) }
                     .partSpot("look")
-                LabeledContent(settings.widgetMode == widget ? "In Use Now" : "Not in Use") {
-                    if settings.widgetMode != widget {
-                        Button(widget ? "Switch to Widget" : "Switch to Window") { settings.widgetMode = widget }
-                    }
+                LabeledContent(widget ? "Show Lyrics in the Widget" : "Show Lyrics in the Window") {
+                    if settings.widgetMode == widget { PartStatus("In Use Now", .good) }
+                    else { Button(widget ? "Switch to Widget" : "Switch to Window") { settings.widgetMode = widget } }
                 }
                 .partSpot("in use")
             }
@@ -175,7 +151,7 @@ private struct ShortcutsPage: View {
     var body: some View {
         PartPage("Shortcuts") {
             PartCard("Global Shortcuts",
-                     note: "Click a shortcut and press the keys, then Return to save or Esc to cancel. Hover to remove one. A time like “5 s” switches back by itself; pressing the shortcut again switches back right away.") {
+                     note: "Click a shortcut and press the keys, then Return to save or Esc to cancel. A time like “5 s” switches back by itself; pressing the shortcut again switches back right away.") {
                 ForEach(HotKeyAction.allCases) { action in
                     LabeledContent(action.title) {
                         HStack(spacing: 10) {
@@ -277,45 +253,11 @@ private struct CoversPage: View {
 // MARK: - Permissions
 
 private struct PermissionsPage: View {
-    @ObservedObject private var permissions = Permissions.shared
-
     var body: some View {
         PartPage("Permissions") {
-            PartCard("Listen & Sync", note: "Only needed to line lyrics up automatically. Audio is processed on this Mac and never stored.") {
-                ForEach(Permissions.Kind.allCases) { kind in
-                    let state = permissions.states[kind] ?? .notAsked
-                    LabeledContent {
-                        switch state {
-                        case .granted:
-                            Text("Allowed")
-                        case .notAsked:
-                            Button("Allow") { permissions.request(kind) }
-                        case .denied:
-                            ButtonPair {
-                                Button("Ask Again") { permissions.resetAndRequest(kind) }
-                                Button("Open Settings") { permissions.openSettings(kind) }
-                            }
-                        }
-                    } label: {
-                        Text(verbatim: kind.title)
-                        Text(verbatim: state == .denied ? String(localized: "Off. Ask again, or turn it on in System Settings.") : kind.detail)
-                    }
-                    .partSpot("permission " + kind.rawValue)
-                }
-            }
-            PartCard {
-                LabeledContent {
-                    ButtonPair {
-                        Button("Recheck") { permissions.refresh() }
-                        Button("Restart Elyxar") { Permissions.relaunch() }
-                    }
-                } label: {
-                    Text("Just Changed Something?")
-                    if permissions.restartSuggested { Text("Permission granted. Restart Elyxar so macOS applies it.") }
-                }
-                .partSpot("recheck")
-            }
+            // What each one is for is in App/Screens.swift, the same as in the welcome.
+            PartPermissions("Listen & Sync", note: "Only needed to line lyrics up automatically.",
+                            restart: true, Screens.shared.about.permissions)
         }
-        .onAppear { permissions.refresh() }
     }
 }
