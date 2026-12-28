@@ -3,43 +3,42 @@ import SwiftUI
 
 /// The icon, the version, and what every version brought.
 struct AboutPane: View {
-    private enum Page: Hashable { case privacy, credits, releases }
     @ObservedObject private var updater = Updater.shared
-    @State private var path: [Page] = []
+    @ObservedObject private var nav = SettingsNavigation.shared
 
     var body: some View {
-        NavigationStack(path: $path) {
-            SoftTopScroll {
-                VStack(spacing: 28) {
-                    header
-                    VStack(spacing: 14) {
-                        if updater.isAvailable { updates }
-                        links
-                    }
-                    if !Release.all.isEmpty {
-                        VStack(alignment: .leading, spacing: 14) {
-                            Text("What’s New").font(.system(size: 19, weight: .bold)).accessibilityAddTraits(.isHeader)
-                            ForEach(Release.all.prefix(2)) { ReleaseCard(release: $0) }
-                            if Release.all.count > 2 {
-                                NavigationLink(value: Page.releases) { row("All Release Notes", "clock.arrow.circlepath", "chevron.right") }
-                                    .buttonStyle(.plain).modifier(AboutCard())
-                            }
+        switch nav.aboutPage {
+        case nil: main
+        case .privacy: PrivacyPage()
+        case .credits: CreditsPage()
+        case .releases: AboutSubpage("All Release Notes") { ForEach(Release.all) { ReleaseCard(release: $0) } }
+        }
+    }
+
+    private var main: some View {
+        SoftTopScroll {
+            VStack(spacing: 28) {
+                header
+                VStack(spacing: 14) {
+                    if updater.isAvailable { updates }
+                    links
+                }
+                if !Release.all.isEmpty {
+                    VStack(alignment: .leading, spacing: 14) {
+                        Text("What’s New").font(.system(size: 19, weight: .bold)).accessibilityAddTraits(.isHeader)
+                            .spot("What’s New", inset: -6)
+                        ForEach(Release.all.prefix(2)) { ReleaseCard(release: $0) }
+                        if Release.all.count > 2 {
+                            Button { nav.aboutPage = .releases } label: { row("All Release Notes", "clock.arrow.circlepath", "chevron.right") }
+                                .buttonStyle(.plain).modifier(AboutCard())
                         }
                     }
                 }
-                .frame(maxWidth: 560)
-                .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
-                .frame(maxWidth: .infinity)
-                .background(alignment: .top) { glow }
             }
-            .navigationTitle("")
-            .navigationDestination(for: Page.self) { page in
-                switch page {
-                case .privacy: PrivacyPage()
-                case .credits: CreditsPage()
-                case .releases: AboutSubpage("All Release Notes") { ForEach(Release.all) { ReleaseCard(release: $0) } }
-                }
-            }
+            .frame(maxWidth: 560)
+            .padding(.horizontal, 20).padding(.top, 18).padding(.bottom, 30)
+            .frame(maxWidth: .infinity)
+            .background(alignment: .top) { glow }
         }
     }
 
@@ -74,7 +73,7 @@ struct AboutPane: View {
                     Button("Update…") { updater.checkForUpdates() }.buttonStyle(.borderedProminent)
                 }
             }
-            .padding(.horizontal, 14).frame(minHeight: 52)
+            .padding(.horizontal, 14).padding(.vertical, 8).frame(minHeight: 52).spot("Updates")
             Divider().padding(.leading, 50)
             toggle("Check Automatically", $updater.automaticallyChecks)
             Divider().padding(.leading, 50)
@@ -86,14 +85,14 @@ struct AboutPane: View {
     private func toggle(_ title: String, _ value: Binding<Bool>) -> some View {
         Toggle(isOn: value) { Text(title).font(.system(size: 13.5)).frame(maxWidth: .infinity, alignment: .leading) }
             .toggleStyle(.switch).controlSize(.small)
-            .padding(.leading, 50).padding(.trailing, 14).frame(minHeight: 44)
+            .padding(.leading, 50).padding(.trailing, 14).frame(minHeight: 44).spot(title)
     }
 
     private var links: some View {
         VStack(spacing: 0) {
-            NavigationLink(value: Page.privacy) { row("Privacy", "hand.raised", "chevron.right") }
+            Button { nav.aboutPage = .privacy } label: { row("Privacy", "hand.raised", "chevron.right") }
             Divider().padding(.leading, 50)
-            NavigationLink(value: Page.credits) { row("Acknowledgements", "heart.text.square", "chevron.right") }
+            Button { nav.aboutPage = .credits } label: { row("Acknowledgements", "heart.text.square", "chevron.right") }
             Divider().padding(.leading, 50)
             Link(destination: AppInfo.support) { row("Help and Feedback", "questionmark.bubble", "arrow.up.right") }
             Divider().padding(.leading, 50)
@@ -113,7 +112,7 @@ struct AboutPane: View {
             if let end { Image(systemName: end).font(.system(size: 11, weight: .semibold)).foregroundStyle(.tertiary) }
         }
         .foregroundStyle(.primary)
-        .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle())
+        .padding(.horizontal, 14).frame(minHeight: 44).contentShape(Rectangle()).spot(title)
     }
 
     /// Dusk colours as light behind the icon.
@@ -130,7 +129,7 @@ struct AboutPane: View {
 }
 
 /// At the top, the page's light runs up to the window's edge. Once it's scrolled, a soft background fades in
-/// under the title bar, so nothing runs through the title and buttons.
+/// under the title bar, so nothing runs through the window buttons.
 private struct SoftTopScroll<Content: View>: View {
     @ViewBuilder let content: Content
     @State private var scrolled = false
@@ -143,10 +142,7 @@ private struct SoftTopScroll<Content: View>: View {
             }
             .scrollBounceBehavior(.always)
             .overlay(alignment: .top) {
-                LinearGradient(stops: (0...8).map { i in
-                    let x = Double(i) / 8
-                    return .init(color: Color(nsColor: .windowBackgroundColor).opacity(1 - x * x * (3 - 2 * x)), location: 0.55 + 0.45 * x)
-                }, startPoint: .top, endPoint: .bottom)
+                SettingsTopFade()
                 .frame(height: bar + 26)
                 .offset(y: -bar)
                 .opacity(scrolled ? 1 : 0)
@@ -269,13 +265,13 @@ private struct AboutSubpage<Content: View>: View {
     init(_ title: String, @ViewBuilder content: () -> Content) { self.title = title; self.content = content() }
 
     var body: some View {
-        SoftTopScroll {
+        ScrollView {
             VStack(alignment: .leading, spacing: 18) { content }
                 .frame(maxWidth: 560, alignment: .leading)
                 .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 30)
                 .frame(maxWidth: .infinity)
         }
-        .background(Color(nsColor: .windowBackgroundColor))
-        .navigationTitle(title)
+        .scrollBounceBehavior(.always)
+        .modifier(SettingsHeading(title: title) { SettingsNavigation.shared.aboutPage = nil })
     }
 }

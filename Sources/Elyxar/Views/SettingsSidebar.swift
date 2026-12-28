@@ -1,47 +1,114 @@
 import AppKit
 import SwiftUI
 
-/// The Settings sidebar, like viebTune's: quiet rows over the desktop's colours, About at the bottom.
-/// Drag its edge to make it wider or narrower, double-click the edge for the usual width.
-struct SettingsSidebar: View {
-    static let width: CGFloat = 200, narrowest: CGFloat = 170, widest: CGFloat = 300
-    /// The width it was last dragged to.
-    static var remembered: CGFloat {
-        get { let kept = UserDefaults.standard.double(forKey: "settingsSidebarWidth"); return kept > 0 ? min(max(kept, narrowest), widest) : width }
-        set { UserDefaults.standard.set(newValue, forKey: "settingsSidebarWidth") }
+/// Whether the sidebar is open and how wide it is, kept between launches.
+@MainActor
+final class SettingsSidebarState: ObservableObject {
+    static let usualWidth: CGFloat = 200
+    static let widths: ClosedRange<CGFloat> = 170...280 // the widest still leaves the pages 440 pt in the smallest window
+    private let defaults = UserDefaults.standard
+    @Published var isOpen: Bool { didSet { defaults.set(!isOpen, forKey: "settingsSidebarClosed") } }
+    @Published var width: CGFloat { didSet { defaults.set(Double(width), forKey: "settingsSidebarWidth") } }
+
+    init() {
+        isOpen = !defaults.bool(forKey: "settingsSidebarClosed")
+        let kept = defaults.double(forKey: "settingsSidebarWidth")
+        width = kept > 0 ? min(max(kept, Self.widths.lowerBound), Self.widths.upperBound) : Self.usualWidth
     }
-    private static let rowHeight: CGFloat = 30
+
+    private var calm: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+    func toggle() { withAnimation(calm ? nil : .smooth(duration: 0.3)) { isOpen.toggle() } }
+    func restoreUsualWidth() { withAnimation(calm ? nil : .smooth(duration: 0.28)) { width = Self.usualWidth } }
+}
+
+/// Sidebar and page side by side. While the system's split view slides open it keeps the page at its old width,
+/// which covers half the sidebar until the end and then jumps. Here both follow every frame.
+struct SettingsSplit<Page: View>: View {
+    @ObservedObject var state: SettingsSidebarState
+    @ViewBuilder var page: Page
+
+    var body: some View {
+        HStack(spacing: 0) {
+            SettingsSidebar(search: .shared)
+                .disabled(!state.isOpen)
+                .frame(width: state.width)
+                .overlay(alignment: .trailing) { Rectangle().fill(.separator).frame(width: 1).ignoresSafeArea() }
+                .frame(width: state.isOpen ? state.width : 0, alignment: .trailing)
+                .allowsHitTesting(state.isOpen).accessibilityHidden(!state.isOpen)
+            page
+                .frame(minWidth: 0, maxWidth: .infinity, minHeight: 0, maxHeight: .infinity)
+                .background { Color(nsColor: .windowBackgroundColor).ignoresSafeArea() }
+                .overlay(alignment: .leading) {
+                    if state.isOpen { SettingsSidebarEdge(state: state).frame(width: 9).offset(x: -5).accessibilityHidden(true) }
+                }
+        }
+        // Here and not in the sidebar, so it also works while that is closed.
+        .background {
+            Button("Search settings") {
+                if !state.isOpen { state.toggle() }
+                SettingsSearch.shared.focus()
+            }
+            .keyboardShortcut("f").buttonStyle(.plain).opacity(0).accessibilityHidden(true)
+        }
+    }
+}
+
+/// Search, then quiet rows over the desktop's colours, About at the bottom.
+struct SettingsSidebar: View {
+    @ObservedObject var search: SettingsSearch
     @ObservedObject private var nav = SettingsNavigation.shared
-    @ObservedObject private var updater = Updater.shared
     @FocusState private var focused: Bool
 
     private let order = SettingsPane.allCases
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: 1) {
-                ForEach(order.filter { $0 != .about }) { row($0) }
+        VStack(spacing: 8) {
+            SettingsSearchField(search: search)
+            VStack(spacing: 8) {
+                ScrollViewReader { proxy in
+                    ScrollView {
+                        if search.isOn {
+                            SettingsHits(search: search)
+                        } else {
+                            VStack(spacing: 2) { ForEach(order.filter { $0 != .about }) { row($0) } }
+                        }
+                    }
+                    .scrollIndicators(.never)
+                    .onChange(of: search.chosen) { _, id in if search.isOn, let id { proxy.scrollTo(id) } }
+                }
+                row(.about)
             }
-            .padding(.horizontal, 10).padding(.top, 4).padding(.bottom, 12)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .focusable().focused($focused).focusEffectDisabled()
+            .onMoveCommand { direction in
+                guard let now = order.firstIndex(of: nav.pane) else { return }
+                if direction == .up, now > 0 { nav.open(order[now - 1]) }
+                if direction == .down, now < order.count - 1 { nav.open(order[now + 1]) }
+            }
         }
-        .scrollIndicators(.never)
-        .safeAreaInset(edge: .bottom, spacing: 0) { row(.about).padding(.horizontal, 10).padding(.vertical, 10) }
+        .padding(.horizontal, 10).padding(.top, 6).padding(.bottom, 10)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background { SettingsSidebarMaterial().ignoresSafeArea() }
-        .focusable().focused($focused).focusEffectDisabled()
-        .onMoveCommand { direction in
-            guard let now = order.firstIndex(of: nav.pane) else { return }
-            if direction == .up, now > 0 { nav.pane = order[now - 1] }
-            if direction == .down, now < order.count - 1 { nav.pane = order[now + 1] }
-        }
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Settings pages")
     }
 
     private func row(_ pane: SettingsPane) -> some View {
-        let chosen = nav.pane == pane
-        return Button { nav.pane = pane; focused = true } label: {
+        SettingsSidebarRow(pane: pane, chosen: nav.pane == pane) { nav.open(pane); focused = true }
+    }
+}
+
+private struct SettingsSidebarRow: View {
+    let pane: SettingsPane
+    let chosen: Bool
+    let open: () -> Void
+    @ObservedObject private var updater = Updater.shared
+    @State private var hovering = false
+
+    var body: some View {
+        Button(action: open) {
             HStack(spacing: 9) {
                 // Every icon gets the same width, so wide ones don't run into the text.
-                Image(systemName: pane.symbol).font(.system(size: 13)).foregroundStyle(.secondary).frame(width: 20)
+                Image(systemName: pane.symbol).font(.system(size: 13)).foregroundStyle(chosen ? .primary : .secondary).frame(width: 20)
                 Text(pane.title).lineLimit(1)
                 Spacer(minLength: 4)
                 if pane == .about, updater.available != nil {
@@ -49,28 +116,69 @@ struct SettingsSidebar: View {
                 }
             }
             .padding(.horizontal, 8)
-            .frame(maxWidth: .infinity, minHeight: Self.rowHeight, maxHeight: Self.rowHeight, alignment: .leading)
-            .background(.primary.opacity(chosen ? 0.1 : 0), in: .rect(cornerRadius: 8, style: .continuous))
+            .frame(maxWidth: .infinity, minHeight: 30, maxHeight: 30, alignment: .leading)
+            .background(.primary.opacity(chosen ? 0.1 : hovering ? 0.045 : 0), in: .rect(cornerRadius: 8, style: .continuous))
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .onHover { hovering = $0 }
         .accessibilityAddTraits(chosen ? .isSelected : [])
     }
 }
 
+// MARK: - Top of a page
+
+/// The page's title stands in the page, and rows fade out beneath it.
+struct SettingsHeading: ViewModifier {
+    let title: String
+    /// For a page that was opened from another one.
+    var back: (() -> Void)?
+
+    func body(content: Content) -> some View {
+        content.safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 8) {
+                if let back {
+                    Button(action: back) {
+                        Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).keyboardShortcut("[").help("Back (⌘[)").accessibilityLabel("Back")
+                    .padding(.leading, -8)
+                }
+                Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.horizontal, 26).padding(.bottom, 6)
+            .background { SettingsTopFade().padding(.bottom, -18).ignoresSafeArea(edges: .top) }
+        }
+    }
+}
+
+/// The window's own colour, fading out downward.
+struct SettingsTopFade: View {
+    var body: some View {
+        let base = Color(nsColor: .windowBackgroundColor)
+        LinearGradient(stops: (0...8).map { i in
+            let x = Double(i) / 8 // eased, so no edge shows
+            return .init(color: base.opacity(1 - x * x * (3 - 2 * x)), location: 0.6 + 0.4 * x)
+        }, startPoint: .top, endPoint: .bottom)
+        .allowsHitTesting(false).accessibilityHidden(true)
+    }
+}
+
+// MARK: - AppKit parts
+
 /// The desktop's colours, denser at the outer edge and thinner toward the page.
 private struct SettingsSidebarMaterial: NSViewRepresentable {
     func makeNSView(context: Context) -> NSVisualEffectView {
-        let view = StableSidebarMaterialView()
+        let view = NSVisualEffectView()
         view.material = .sidebar
         view.blendingMode = .behindWindow
         view.state = .active
         view.maskImage = Self.mask
         return view
     }
-    func updateNSView(_ view: NSVisualEffectView, context: Context) {
-        (view as? StableSidebarMaterialView)?.preserveSidebar()
-    }
+    func updateNSView(_ view: NSVisualEffectView, context: Context) {}
 
     private static let mask: NSImage = {
         let image = NSImage(size: NSSize(width: 220, height: 4), flipped: false) { rect in
@@ -88,72 +196,75 @@ private struct SettingsSidebarMaterial: NSViewRepresentable {
     }()
 }
 
-/// Keeps the sidebar's toggle and animation native, never collapses it just because the window got narrower,
-/// and brings back the usual width when its edge is double-clicked (the system would make it as wide as it may get).
-private final class StableSidebarMaterialView: NSVisualEffectView {
-    private weak var splitController: NSSplitViewController?
-    private var clicks: Any?
-    private var glide: Task<Void, Never>?
+/// Drag to resize; a double-click brings back the usual width.
+private struct SettingsSidebarEdge: NSViewRepresentable {
+    let state: SettingsSidebarState
+    func makeNSView(context: Context) -> Handle { Handle(state: state) }
+    func updateNSView(_ view: Handle, context: Context) {}
 
-    override func viewDidMoveToWindow() {
-        super.viewDidMoveToWindow()
-        if let clicks { NSEvent.removeMonitor(clicks); self.clicks = nil }
-        guard window != nil else { return }
-        clicks = NSEvent.addLocalMonitorForEvents(matching: .leftMouseDown) { [weak self] event in
-            MainActor.assumeIsolated { self?.takes(event) == true ? nil : event }
-        }
-        DispatchQueue.main.async { [weak self] in self?.preserveSidebar() }
-    }
+    final class Handle: NSView {
+        private let state: SettingsSidebarState
+        private var start: (pointer: CGFloat, width: CGFloat)?
 
-    override func setFrameSize(_ size: NSSize) {
-        super.setFrameSize(size)
-        // While it collapses it is narrower than it can be dragged: not a width to remember.
-        guard splitController != nil, size.width >= SettingsSidebar.narrowest, size.width <= SettingsSidebar.widest,
-              abs(size.width - SettingsSidebar.remembered) > 0.5 else { return }
-        SettingsSidebar.remembered = size.width
-    }
+        init(state: SettingsSidebarState) { self.state = state; super.init(frame: .zero) }
+        required init?(coder: NSCoder) { fatalError() }
 
-    func preserveSidebar() {
-        if let splitController { configure(splitController); return }
-        guard let root = window?.contentView else { return }
-        func find(in view: NSView) -> NSSplitViewController? {
-            if let split = view as? NSSplitView, let owner = split.delegate as? NSSplitViewController { return owner }
-            for child in view.subviews { if let found = find(in: child) { return found } }
-            return nil
-        }
-        if let owner = find(in: root) { configure(owner) }
-    }
+        override var mouseDownCanMoveWindow: Bool { false }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
 
-    private func configure(_ controller: NSSplitViewController) {
-        splitController = controller
-        for item in controller.splitViewItems where item.behavior == .sidebar {
-            item.minimumThickness = SettingsSidebar.narrowest
-            item.maximumThickness = SettingsSidebar.widest
-            item.canCollapse = true
-            item.canCollapseFromWindowResize = false
-            item.collapseBehavior = .preferResizingSiblingsWithFixedSplitView
-        }
-    }
-
-    private func takes(_ event: NSEvent) -> Bool {
-        glide?.cancel()
-        guard event.clickCount == 2, let window, event.window === window, let split = splitController?.splitView,
-              let side = split.arrangedSubviews.first, !split.isSubviewCollapsed(side) else { return false }
-        let at = split.convert(event.locationInWindow, from: nil), edge = side.frame.maxX
-        // Only where the pointer turns into the arrows, and not up in the title bar.
-        guard abs(at.x - edge) <= 5, window.contentLayoutRect.contains(event.locationInWindow) else { return false }
-        let from = side.frame.width, to = SettingsSidebar.width
-        guard abs(from - to) > 1 else { return true }
-        if NSWorkspace.shared.accessibilityDisplayShouldReduceMotion { split.setPosition(to, ofDividerAt: 0); return true }
-        glide = Task { @MainActor in
-            let start = CACurrentMediaTime(), length = 0.28
-            while !Task.isCancelled {
-                let t = min((CACurrentMediaTime() - start) / length, 1), eased = 1 - pow(1 - t, 3)
-                split.setPosition(from + (to - from) * eased, ofDividerAt: 0)
-                if t >= 1 { break }
-                try? await Task.sleep(for: .milliseconds(8))
+        override func mouseDown(with event: NSEvent) {
+            guard event.clickCount < 2 else {
+                start = nil
+                state.restoreUsualWidth()
+                return
             }
+            start = (event.locationInWindow.x, state.width)
         }
-        return true
+        override func mouseDragged(with event: NSEvent) {
+            guard let start else { return }
+            let range = SettingsSidebarState.widths
+            state.width = min(max(start.width + event.locationInWindow.x - start.pointer, range.lowerBound), range.upperBound)
+        }
+        override func mouseUp(with event: NSEvent) { start = nil }
+    }
+}
+
+/// The sidebar button, at a fixed place beside the window buttons. The system's own one sits in the toolbar
+/// and jumps to the other side whenever the sidebar slides open.
+final class SettingsSidebarToggle: NSTitlebarAccessoryViewController {
+    private let state: SettingsSidebarState
+
+    init(state: SettingsSidebarState) {
+        self.state = state
+        super.init(nibName: nil, bundle: nil)
+        layoutAttribute = .leading
+    }
+    required init?(coder: NSCoder) { fatalError() }
+
+    override func loadView() {
+        let button = NSButton(image: NSImage(systemSymbolName: "sidebar.left", accessibilityDescription: "Toggle Sidebar") ?? NSImage(),
+                              target: self, action: #selector(toggle))
+        button.isBordered = false
+        button.symbolConfiguration = .init(pointSize: 15, weight: .regular)
+        button.contentTintColor = .secondaryLabelColor
+        button.keyEquivalent = "s"
+        button.keyEquivalentModifierMask = [.command, .control]
+        button.toolTip = "Show or hide the sidebar (⌃⌘S)"
+        button.frame = NSRect(x: 6, y: 0, width: 32, height: 28)
+        let container = Container(frame: NSRect(x: 0, y: 0, width: 44, height: 28))
+        container.addSubview(button)
+        view = container
+    }
+
+    @objc private func toggle() { state.toggle() }
+
+    /// Level with the window buttons, whatever height the title bar has.
+    private final class Container: NSView {
+        override func layout() {
+            super.layout()
+            guard let button = subviews.first, let close = window?.standardWindowButton(.closeButton) else { return }
+            button.frame.origin.y = convert(NSPoint(x: 0, y: close.bounds.midY), from: close).y - button.frame.height / 2
+        }
     }
 }

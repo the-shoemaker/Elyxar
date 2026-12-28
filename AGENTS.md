@@ -64,13 +64,18 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - The lyrics window is dark and translucent with its own controls (`Views/Controls.swift`).
 - The Settings window (`Views/SettingsWindow.swift`) follows `references/app-settings.md` in the
   `apple-release` skill, like viebTune and viebView. Check its list after every change there.
-  - A SwiftUI `NavigationSplitView` hosted directly in an `NSWindow`, pane title in the toolbar.
-  - The sidebar (`Views/SettingsSidebar.swift`) is a plain list of quiet rows, About last at the bottom.
-    No group titles or lines. It can be resized (the width is remembered), collapsed, and a double-click
-    on its edge restores the usual width.
+  - `SettingsSplit` (`Views/SettingsSidebar.swift`) puts sidebar and page side by side, drawn by the app, so both follow
+    every frame of the slide. Don't go back to `NavigationSplitView`, it jumps.
+  - The sidebar has the search field on top, then a plain list of quiet rows, About last at the bottom.
+    No group titles, gaps or lines. It can be resized, collapsed (button beside the window buttons, ⌃⌘S), and a
+    double-click on its edge restores the usual width. Width and state are remembered.
+  - Search (`Views/SettingsSearch.swift`): every new or renamed setting needs its line in `SettingsEntry.all`,
+    with other words people would type. The name must match the row's title or its `spot`.
+  - General holds only what's about the app as a whole. Settings about lyrics are under Lyrics.
   - About (`Views/AboutPane.swift`): icon and version, updates, links with Quit last, the two newest versions, then
     "All Release Notes". Nothing comes after that, and updates appear only there.
-  - Scrolling uses the system's soft scroll edge. About has a clear title bar and its own soft edge once scrolled.
+  - Page titles stand in the page (`SettingsHeading`) and rows fade out beneath them. About has no title and a clear
+    title bar, with a soft edge once scrolled.
   - Each other pane is made of `SettingsCard`s holding `SettingsRow`s, with standard controls.
   - New settings go into a fitting pane there.
 - The options popover (`Views/OptionsPanel.swift`) holds only quick controls. Keep it short, because

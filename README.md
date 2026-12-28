@@ -131,8 +131,8 @@ breaks where the music pauses. The arrow keys move one line at a time.
 
 ### Settings
 
-Everything lives in one Settings window (⌘,) with a sidebar: General, Appearance, Shortcuts,
-Covers, Permissions and About, which also has updates and what every version brought. The window and the widget remember their own look, so you can have a big,
+Everything lives in one Settings window (⌘,) with a search field and a sidebar: General, Lyrics, Appearance,
+Shortcuts, Covers, Permissions and About, which also has updates and what every version brought. The window and the widget remember their own look, so you can have a big,
 dark window at your desk and a small, see-through widget in the corner. The options button in the
 lyrics window keeps the quick stuff close: sync mode, text size, timing and Listen & Sync.
 

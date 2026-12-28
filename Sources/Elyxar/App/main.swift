@@ -102,11 +102,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func showSettings(_ pane: SettingsPane? = nil) {
-        if let pane { SettingsNavigation.shared.pane = pane }
+        if let pane { SettingsNavigation.shared.open(pane) }
         if settingsWindow == nil {
             let controller = SettingsWindowController()
             settingsController = controller
             settingsWindow = controller.window
+            // The window would put the cursor into the search field, which nobody asked for.
+            DispatchQueue.main.async { controller.window?.makeFirstResponder(nil) }
         }
         Permissions.shared.refresh()
         settingsWindow?.makeKeyAndOrderFront(nil)
@@ -172,6 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let fileItem = NSMenuItem(); fileItem.submenu = fileMenu; main.addItem(fileItem)
 
         let editMenu = NSMenu(title: "Edit")
+        editMenu.addItem(NSMenuItem(title: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x"))
         editMenu.addItem(NSMenuItem(title: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c"))
         editMenu.addItem(NSMenuItem(title: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v"))
         editMenu.addItem(NSMenuItem(title: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a"))

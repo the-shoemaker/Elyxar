@@ -227,7 +227,7 @@ struct ShortcutRecorder: View {
             if let hint {
                 Text(hint)
                     .font(.system(size: 10.5))
-                    .foregroundStyle(.white.opacity(0.5))
+                    .foregroundStyle(Color.primary.opacity(0.5))
                     .lineLimit(1)
                     .fixedSize()
                     .transition(.opacity)
@@ -239,9 +239,9 @@ struct ShortcutRecorder: View {
                     .frame(minWidth: 104)
                     .padding(.vertical, 4)
                     .padding(.horizontal, 8)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.white.opacity(recording ? 0.14 : 0.07)))
+                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(recording ? 0.14 : 0.07)))
                     .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(recording ? Color.white.opacity(0.5) : .clear, lineWidth: 1))
+                        .strokeBorder(recording ? Color.primary.opacity(0.5) : .clear, lineWidth: 1))
                     .contentTransition(.opacity)
             }
             .buttonStyle(.plain)
@@ -249,7 +249,7 @@ struct ShortcutRecorder: View {
                 // Remove (only on hover, only when there is something to remove).
                 if hovering && !recording && current != nil {
                     Button { center.set(nil, for: action) } label: {
-                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(.white.opacity(0.55))
+                        Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(Color.primary.opacity(0.55))
                     }
                     .buttonStyle(.plain)
                     .padding(.trailing, 5)
@@ -276,8 +276,8 @@ struct ShortcutRecorder: View {
     }
 
     private var labelColor: Color {
-        if recording { return pending == nil ? .white.opacity(0.6) : .white }
-        return current == nil ? .white.opacity(0.4) : .white.opacity(0.9)
+        if recording { return pending == nil ? Color.primary.opacity(0.6) : .primary }
+        return current == nil ? Color.primary.opacity(0.4) : Color.primary.opacity(0.9)
     }
 
     private func begin() {

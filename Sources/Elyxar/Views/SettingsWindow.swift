@@ -1,15 +1,15 @@
 import AppKit
-import Combine
 import SwiftUI
 
 /// The panes in the Settings sidebar.
 enum SettingsPane: String, CaseIterable, Identifiable {
-    case general, appearance, shortcuts, covers, permissions, about
+    case general, lyrics, appearance, shortcuts, covers, permissions, about
     var id: String { rawValue }
 
     var title: String {
         switch self {
         case .general: "General"
+        case .lyrics: "Lyrics"
         case .appearance: "Appearance"
         case .shortcuts: "Shortcuts"
         case .covers: "Covers"
@@ -21,6 +21,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .general: "gearshape"
+        case .lyrics: "music.note.list"
         case .appearance: "paintbrush"
         case .shortcuts: "command"
         case .covers: "photo.on.rectangle"
@@ -30,53 +31,59 @@ enum SettingsPane: String, CaseIterable, Identifiable {
     }
 }
 
-/// Which pane is showing (shared by the sidebar, the detail and the window title).
+/// Which page is showing, shared by the sidebar, the search and the window.
 @MainActor
 final class SettingsNavigation: ObservableObject {
     static let shared = SettingsNavigation()
-    @Published var pane: SettingsPane {
+    /// A page opened from About, in its place.
+    enum AboutPage { case privacy, credits, releases }
+    @Published private(set) var pane: SettingsPane {
         didSet { UserDefaults.standard.set(pane.rawValue, forKey: "settingsPane") }
     }
+    @Published var aboutPage: AboutPage?
+
     private init() {
         pane = SettingsPane(rawValue: UserDefaults.standard.string(forKey: "settingsPane") ?? "") ?? .general
     }
+
+    func open(_ pane: SettingsPane) {
+        if aboutPage != nil { aboutPage = nil }
+        if self.pane != pane { self.pane = pane }
+    }
 }
 
-/// Settings window: a SwiftUI split view hosted straight in the window, the sidebar from SettingsSidebar.swift,
-/// the system scroll edge, and the pane title in the toolbar.
+/// Settings window: sidebar and page from SettingsSidebar.swift reach up to the top edge, the titles stand in the pages.
 @MainActor
 final class SettingsWindowController: NSWindowController {
     static let size = CGSize(width: 760, height: 580)
-    static let minSize = CGSize(width: 680, height: 440)
+    static let minSize = CGSize(width: 720, height: 440)
     static let maxSize = CGSize(width: 1200, height: CGFloat.greatestFiniteMagnitude)
-
-    private var barWatch: AnyCancellable?
 
     init() {
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: Self.size),
                               styleMask: [.titled, .closable, .miniaturizable, .resizable, .fullSizeContentView],
                               backing: .buffered, defer: false)
         window.title = "Elyxar Settings"
-        window.titleVisibility = .visible
-        window.titlebarAppearsTransparent = false
+        window.titleVisibility = .hidden
+        window.titlebarAppearsTransparent = true
+        window.titlebarSeparatorStyle = .none
         window.isOpaque = true
         window.backgroundColor = .windowBackgroundColor
-        window.toolbar = nil // SwiftUI's split view brings its own
+        // An empty toolbar gives the window buttons their usual room beside the sidebar.
+        window.toolbar = NSToolbar(identifier: "settings")
+        window.toolbarStyle = .unifiedCompact
         window.isReleasedWhenClosed = false
         window.level = .floating // stays above a lyrics window that is kept on top
         window.collectionBehavior.insert(.fullScreenNone)
         window.contentMinSize = Self.minSize
         window.contentMaxSize = Self.maxSize
-        let host = NSHostingView(rootView: SettingsView())
+        let sidebar = SettingsSidebarState()
+        let host = NSHostingView(rootView: SettingsView(sidebar: sidebar))
         host.sizingOptions = [.minSize, .maxSize]
+        host.sceneBridgingOptions = [] // title and toolbar are the window's own
         window.contentView = host
         super.init(window: window)
-        // With the title bar's own background there'd be a band over About's light. About brings a soft one when it's scrolled.
-        barWatch = SettingsNavigation.shared.$pane.map { $0 == .about }.removeDuplicates().receive(on: RunLoop.main)
-            .sink { [weak window] hidden in
-                window?.titlebarAppearsTransparent = hidden
-                window?.titlebarSeparatorStyle = hidden ? .none : .automatic
-            }
+        window.addTitlebarAccessoryViewController(SettingsSidebarToggle(state: sidebar))
         if !window.setFrameUsingName("ElyxarSettings") { window.center() }
         window.setFrameAutosaveName("ElyxarSettings")
     }
@@ -86,17 +93,15 @@ final class SettingsWindowController: NSWindowController {
 
 struct SettingsView: View {
     static let size = SettingsWindowController.size
+    @ObservedObject var sidebar: SettingsSidebarState
     @ObservedObject private var nav = SettingsNavigation.shared
-    @State private var columns: NavigationSplitViewVisibility = .all
 
     var body: some View {
-        NavigationSplitView(columnVisibility: $columns) {
-            SettingsSidebar()
-                .navigationSplitViewColumnWidth(min: SettingsSidebar.narrowest, ideal: SettingsSidebar.remembered, max: SettingsSidebar.widest)
-        } detail: {
+        SettingsSplit(state: sidebar) {
             Group {
                 switch nav.pane {
                 case .general: GeneralPane()
+                case .lyrics: LyricsPane()
                 case .appearance: AppearancePane()
                 case .shortcuts: ShortcutsPane()
                 case .covers: CoversPane()
@@ -104,12 +109,8 @@ struct SettingsView: View {
                 case .about: AboutPane()
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
-            .background(Color(nsColor: .windowBackgroundColor))
-            .navigationTitle(nav.pane == .about ? "" : nav.pane.title)
-            .toolbarBackground(nav.pane == .about ? .hidden : .visible, for: .windowToolbar)
+            .modifier(SettingsLanding(target: SettingsSearch.shared.target, pane: nav.pane))
         }
-        .navigationSplitViewStyle(.balanced)
         .frame(minWidth: SettingsWindowController.minSize.width, maxWidth: SettingsWindowController.maxSize.width,
                minHeight: SettingsWindowController.minSize.height)
         .animation(nil, value: nav.pane)
@@ -120,17 +121,24 @@ struct SettingsView: View {
 
 /// A scrolling page of cards.
 private struct SettingsPage<Content: View>: View {
+    let title: String
     @ViewBuilder var content: Content
+
+    init(_ pane: SettingsPane, @ViewBuilder content: () -> Content) {
+        title = pane.title
+        self.content = content()
+    }
+
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) { content }
-                .padding(.horizontal, 20) // the pane title in the toolbar lines up with this edge
+                .padding(.horizontal, 20)
                 .padding(.top, 8)
                 .padding(.bottom, 24)
                 .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.always) // rubber band like every native page, even when it all fits
-        .nativeScrollEdge()
+        .modifier(SettingsHeading(title: title))
     }
 }
 
@@ -194,6 +202,8 @@ private struct SettingsRow<Trailing: View>: View {
     var tint: Color = .primary
     let title: String
     var subtitle: String?
+    /// The row's name for the search, when its title changes.
+    var spot: String?
     @ViewBuilder var trailing: Trailing
 
     var body: some View {
@@ -220,6 +230,7 @@ private struct SettingsRow<Trailing: View>: View {
         .padding(.horizontal, 16)
         .padding(.vertical, 10)
         .frame(minHeight: 46)
+        .spot(spot ?? title)
     }
 }
 
@@ -231,7 +242,7 @@ private struct ToggleRow: View {
     @Binding var isOn: Bool
     var body: some View {
         SettingsRow(symbol: symbol, tint: tint, title: title, subtitle: subtitle) {
-            Toggle("", isOn: $isOn).toggleStyle(.switch).labelsHidden()
+            Toggle(title, isOn: $isOn).toggleStyle(.switch).labelsHidden()
         }
     }
 }
@@ -246,7 +257,7 @@ private struct SliderRow: View {
     var body: some View {
         SettingsRow(symbol: symbol, tint: tint, title: title) {
             HStack(spacing: 10) {
-                Slider(value: $value, in: range).frame(minWidth: 110, idealWidth: 220, maxWidth: 220)
+                Slider(value: $value, in: range).accessibilityLabel(title).frame(minWidth: 110, idealWidth: 220, maxWidth: 220)
                 Text(format(value)).monospacedDigit().foregroundStyle(.secondary).frame(width: 42, alignment: .trailing)
             }
         }
@@ -276,11 +287,33 @@ private struct SegmentedPicker<Value: Hashable>: View {
 // MARK: - General
 
 private struct GeneralPane: View {
+    @ObservedObject private var login = LoginItem.shared
+
+    var body: some View {
+        SettingsPage(.general) {
+            SettingsCard {
+                SettingsRow(symbol: "power", title: "Open at Login",
+                            subtitle: login.needsApproval ? "Still off in System Settings, under Login Items." : login.problem) {
+                    if login.needsApproval { Button("Open Settings") { login.openSystemSettings() } }
+                    Toggle("Open at Login", isOn: Binding(get: { login.isOn }, set: { login.set($0) })).toggleStyle(.switch).labelsHidden()
+                }
+                SettingsRow(symbol: "hand.wave", tint: .yellow, title: "Welcome Screen") {
+                    Button("Show Again") { AppDelegate.shared?.showOnboarding() }
+                }
+            }
+        }
+        .onAppear { login.refresh() }
+    }
+}
+
+// MARK: - Lyrics
+
+private struct LyricsPane: View {
     @ObservedObject private var settings = Settings.shared
 
     var body: some View {
-        SettingsPage {
-            SettingsCard("Lyrics", footer: "Not Synced shows the lyrics as a plain list you scroll yourself. Duets keep each singer on their own side.") {
+        SettingsPage(.lyrics) {
+            SettingsCard(footer: "Not Synced shows the lyrics as a plain list you scroll yourself. Duets keep each singer on their own side.") {
                 SettingsRow(symbol: "waveform", title: "Sync") {
                     SegmentedPicker(selection: $settings.syncMode, options: SyncMode.allCases.map { ($0, $0.title) })
                 }
@@ -302,12 +335,6 @@ private struct GeneralPane: View {
                               if on { AudioSync.shared.requestPermissions() }
                           }))
             }
-
-            SettingsCard {
-                SettingsRow(symbol: "hand.wave", tint: .yellow, title: "Welcome Screen") {
-                    Button("Show Again") { AppDelegate.shared?.showOnboarding() }
-                }
-            }
         }
     }
 }
@@ -325,16 +352,17 @@ private struct AppearancePane: View {
     }
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(.appearance) {
             SettingsCard(accessory: { EmptyView() }) {
                 SettingsRow(symbol: widget ? "rectangle.inset.topleft.filled" : "macwindow", title: widget ? "Widget" : "Window",
                             subtitle: widget ? "A small floating strip that snaps to screen corners."
-                                             : "The regular lyrics window, with the player beside wide windows.") {
+                                             : "The regular lyrics window, with the player beside wide windows.",
+                            spot: "Look") {
                     SegmentedPicker(selection: $widget, options: [(false, "Window"), (true, "Widget")])
                 }
                 SettingsRow(symbol: settings.widgetMode == widget ? "checkmark.circle.fill" : "arrow.left.arrow.right",
                             tint: settings.widgetMode == widget ? .green : .accentColor,
-                            title: settings.widgetMode == widget ? "In use now" : "Not in use") {
+                            title: settings.widgetMode == widget ? "In use now" : "Not in use", spot: "In Use") {
                     if settings.widgetMode != widget {
                         Button(widget ? "Switch to Widget" : "Switch to Window") { settings.widgetMode = widget }
                     }
@@ -380,7 +408,7 @@ private struct AppearancePane: View {
 
 private struct ShortcutsPane: View {
     var body: some View {
-        SettingsPage {
+        SettingsPage(.shortcuts) {
             SettingsCard("Global Shortcuts",
                          footer: "Click a shortcut and press the keys, then Return to save or Esc to cancel. Hover to remove one. A time like “5 s” switches back by itself; pressing the shortcut again switches back right away.") {
                 ForEach(HotKeyAction.allCases) { action in
@@ -457,7 +485,7 @@ private struct CoversPane: View {
     @State private var cacheSize: Int64 = ArtworkCache.sizeOnDisk()
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(.covers) {
             SettingsCard("Artwork", footer: "High-quality covers come from the iTunes catalog.") {
                 ToggleRow(symbol: "photo.badge.arrow.down", tint: .pink, title: "Find Missing Covers Online",
                           subtitle: "When a player doesn’t provide artwork.", isOn: $settings.fetchCovers)
@@ -467,7 +495,7 @@ private struct CoversPane: View {
             SettingsCard("Cache") {
                 SettingsRow(symbol: "internaldrive", tint: .secondary,
                             title: ByteCountFormatter.string(fromByteCount: cacheSize, countStyle: .file) + " of 1 GB",
-                            subtitle: "The oldest covers are removed first.") {
+                            subtitle: "The oldest covers are removed first.", spot: "Cache") {
                     Button("Clear Cache") {
                         ArtworkCache.clear()
                         cacheSize = ArtworkCache.sizeOnDisk()
@@ -482,11 +510,23 @@ private struct CoversPane: View {
 
 // MARK: - Permissions
 
+/// Two buttons side by side, or on top of each other where the page is too narrow for their titles.
+private struct ButtonPair<Content: View>: View {
+    @ViewBuilder var content: Content
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack { content }.fixedSize()
+            VStack(alignment: .trailing, spacing: 6) { content }.fixedSize()
+        }
+        .layoutPriority(1)
+    }
+}
+
 private struct PermissionsPane: View {
     @ObservedObject private var permissions = Permissions.shared
 
     var body: some View {
-        SettingsPage {
+        SettingsPage(.permissions) {
             SettingsCard("Listen & Sync", footer: "Only needed to line lyrics up automatically. Audio is processed on this Mac and never stored.") {
                 ForEach(Permissions.Kind.allCases) { kind in
                     let state = permissions.states[kind] ?? .notAsked
@@ -499,7 +539,7 @@ private struct PermissionsPane: View {
                         case .notAsked:
                             Button("Allow") { permissions.request(kind) }
                         case .denied:
-                            HStack {
+                            ButtonPair {
                                 Button("Ask Again") { permissions.resetAndRequest(kind) }
                                 Button("Open Settings") { permissions.openSettings(kind) }
                             }
@@ -510,7 +550,7 @@ private struct PermissionsPane: View {
             SettingsCard {
                 SettingsRow(symbol: "arrow.clockwise", tint: .secondary, title: "Just Changed Something?",
                             subtitle: permissions.restartSuggested ? "Permission granted. Restart Elyxar so macOS applies it." : nil) {
-                    HStack {
+                    ButtonPair {
                         Button("Recheck") { permissions.refresh() }
                         Button("Restart Elyxar") { Permissions.relaunch() }
                     }
@@ -518,16 +558,5 @@ private struct PermissionsPane: View {
             }
         }
         .onAppear { permissions.refresh() }
-    }
-}
-
-extension View {
-    /// The system's own soft edge where content scrolls under the toolbar (macOS 26 and later).
-    @ViewBuilder func nativeScrollEdge() -> some View {
-        if #available(macOS 26, *) {
-            self.scrollEdgeEffectStyle(.soft, for: .top)
-        } else {
-            self
-        }
     }
 }
