@@ -28,7 +28,7 @@ struct SettingsEntry: Identifiable, Equatable {
 
         page(.general, "app settings, preferences, options")
         add(.general, "Open at Login", "start at login, autostart, launch at startup, start automatically, login items, boot")
-        add(.general, "Welcome Screen", "onboarding, introduction, first start, setup, tutorial")
+        add(.general, "Show Welcome Again", "welcome screen, onboarding, introduction, first start, setup, tutorial")
 
         page(.lyrics, "words, text, songs")
         add(.lyrics, "Sync", "by line, by word, not synced, unsynced, plain, word by word, timing")

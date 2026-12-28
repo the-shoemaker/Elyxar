@@ -126,46 +126,6 @@ private struct SettingsSidebarRow: View {
     }
 }
 
-// MARK: - Top of a page
-
-/// The page's title stands in the page, and rows fade out beneath it.
-struct SettingsHeading: ViewModifier {
-    let title: String
-    /// For a page that was opened from another one.
-    var back: (() -> Void)?
-
-    func body(content: Content) -> some View {
-        content.safeAreaInset(edge: .top, spacing: 0) {
-            HStack(spacing: 8) {
-                if let back {
-                    Button(action: back) {
-                        Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
-                            .frame(width: 24, height: 24).contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain).keyboardShortcut("[").help("Back (⌘[)").accessibilityLabel("Back")
-                    .padding(.leading, -8)
-                }
-                Text(title).font(.system(size: 20, weight: .bold)).lineLimit(1).accessibilityAddTraits(.isHeader)
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .padding(.horizontal, 26).padding(.bottom, 6)
-            .background { SettingsTopFade().padding(.bottom, -18).ignoresSafeArea(edges: .top) }
-        }
-    }
-}
-
-/// The window's own colour, fading out downward.
-struct SettingsTopFade: View {
-    var body: some View {
-        let base = Color(nsColor: .windowBackgroundColor)
-        LinearGradient(stops: (0...8).map { i in
-            let x = Double(i) / 8 // eased, so no edge shows
-            return .init(color: base.opacity(1 - x * x * (3 - 2 * x)), location: 0.6 + 0.4 * x)
-        }, startPoint: .top, endPoint: .bottom)
-        .allowsHitTesting(false).accessibilityHidden(true)
-    }
-}
-
 // MARK: - AppKit parts
 
 /// The desktop's colours, denser at the outer edge and thinner toward the page.
@@ -257,7 +217,8 @@ final class SettingsSidebarToggle: NSTitlebarAccessoryViewController {
         view = container
     }
 
-    @objc private func toggle() { state.toggle() }
+    /// Pressed by key, the button flashes for a tenth of a second and holds everything up. The slide starts after that.
+    @objc private func toggle() { DispatchQueue.main.async { [state] in state.toggle() } }
 
     /// Level with the window buttons, whatever height the title bar has.
     private final class Container: NSView {

@@ -14,6 +14,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
+        let usedBefore = Screens.usedBefore()
+        let atLogin = Self.openedAtLogin
         buildMenu()
         let controller = WindowController()
         windowController = controller
@@ -25,7 +27,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         AppModel.shared.start()
         Updater.shared.start()
         ArtworkCache.schedulePrune()
-        if !UserDefaults.standard.bool(forKey: "onboardingDone") { showOnboarding() }
+        Screens.start(isNewUser: !usedBefore)
+        if !atLogin { Screens.shared.check() } // nothing may pop up when Elyxar opens by itself
         if let i = CommandLine.arguments.firstIndex(of: "--settings") { // developer aid: open a settings pane
             let name = CommandLine.arguments.dropFirst(i + 1).first
             showSettings(name.flatMap(SettingsPane.init(rawValue:)))
@@ -33,6 +36,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         HotKeyCenter.shared.handler = { [weak self] action in self?.perform(action) }
         HotKeyCenter.shared.install()
         installArrowKeys()
+    }
+
+    /// macOS says in the launch event whether it was the login that opened the app.
+    private static var openedAtLogin: Bool {
+        guard let event = NSAppleEventManager.shared().currentAppleEvent, event.eventID == kAEOpenApplication else { return false }
+        return event.paramDescriptor(forKeyword: keyAEPropData)?.enumCodeValue == keyAELaunchedAsLogInItem
     }
 
     /// ↑ / ↓ in the lyrics window step through the lines (no shortcut needed).
@@ -52,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
         windowController?.show()
+        Screens.shared.check()
         return true
     }
 
@@ -73,32 +83,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         case .previousLine: AppModel.shared.stepLine(-1)
         case .nextLine: AppModel.shared.stepLine(1)
         }
-    }
-
-    private var onboardingWindow: NSWindow?
-
-    func showOnboarding() {
-        if onboardingWindow == nil {
-            let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 440, height: 480),
-                                  styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
-            window.titlebarAppearsTransparent = true
-            window.titleVisibility = .hidden
-            window.appearance = NSAppearance(named: .darkAqua)
-            window.backgroundColor = NSColor(white: 0.07, alpha: 1)
-            window.isReleasedWhenClosed = false
-            let hosting = NSHostingView(rootView: OnboardingView { [weak self] in
-                UserDefaults.standard.set(true, forKey: "onboardingDone")
-                self?.onboardingWindow?.close()
-            }.padding(.top, 14))
-            hosting.sizingOptions = [.preferredContentSize]
-            window.contentView = hosting
-            window.level = .floating
-            window.center()
-            onboardingWindow = window
-        }
-        Permissions.shared.refresh()
-        onboardingWindow?.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
     }
 
     func showSettings(_ pane: SettingsPane? = nil) {

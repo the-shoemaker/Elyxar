@@ -74,14 +74,17 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
   - General holds only what's about the app as a whole. Settings about lyrics are under Lyrics.
   - About (`Views/AboutPane.swift`): icon and version, updates, links with Quit last, the two newest versions, then
     "All Release Notes". Nothing comes after that, and updates appear only there.
-  - Page titles stand in the page (`SettingsHeading`) and rows fade out beneath them. About has no title and a clear
-    title bar, with a soft edge once scrolled.
+  - The top edge is Apple's own blur with the small page title, from `Views/PageTop.swift`. No fades or gradients of ours.
   - Each other pane is made of `SettingsCard`s holding `SettingsRow`s, with standard controls.
   - New settings go into a fitting pane there.
 - The options popover (`Views/OptionsPanel.swift`) holds only quick controls. Keep it short, because
   a tall popover opens beside the button instead of below it.
 - Window and widget each remember their own look and behaviour. In `App/Settings.swift`, use the
   `window…`/`widget…` pairs and the computed per-mode accessors.
+- `Views/PageTop.swift` and `Views/AppScreens.swift` (welcome, permissions, update notice, news) are shared by all apps:
+  never change them here. Change them in the `apple-release` skill's `assets/` and copy them. What Elyxar says in them, and
+  when they may appear, is in `App/Screens.swift`. Nothing may pop up at login.
+- No emojis or signs like them in the app, use SF Symbols.
 - Animations are calm, with ease-out curves. Nothing may jump, and no layout may spill out of the
   window at any size.
 

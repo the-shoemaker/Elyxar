@@ -16,7 +16,7 @@ struct AboutPane: View {
     }
 
     private var main: some View {
-        SoftTopScroll {
+        ScrollView {
             VStack(spacing: 28) {
                 header
                 VStack(spacing: 14) {
@@ -40,6 +40,8 @@ struct AboutPane: View {
             .frame(maxWidth: .infinity)
             .background(alignment: .top) { glow }
         }
+        .scrollBounceBehavior(.always)
+        .pageTop("About")
     }
 
     private var header: some View {
@@ -48,7 +50,7 @@ struct AboutPane: View {
                 .shadow(color: .black.opacity(0.35), radius: 18, y: 8)
                 .padding(.bottom, 8)
                 .accessibilityHidden(true)
-            Text("Elyxar").font(.system(size: 28, weight: .bold)).accessibilityAddTraits(.isHeader)
+            Text("Elyxar").font(.system(size: 28, weight: .bold)).accessibilityAddTraits(.isHeader).pageTopMarker()
             Text("Version \(AppInfo.version)").font(.system(size: 15, weight: .medium)).monospacedDigit().textSelection(.enabled).help("Build \(AppInfo.build)")
             if let latest = Release.latest, latest.version == AppInfo.version {
                 Text("Released \(latest.date)").font(.system(size: 13)).foregroundStyle(.secondary)
@@ -128,31 +130,6 @@ struct AboutPane: View {
     }
 }
 
-/// At the top, the page's light runs up to the window's edge. Once it's scrolled, a soft background fades in
-/// under the title bar, so nothing runs through the window buttons.
-private struct SoftTopScroll<Content: View>: View {
-    @ViewBuilder let content: Content
-    @State private var scrolled = false
-
-    var body: some View {
-        GeometryReader { room in
-            let bar = room.safeAreaInsets.top
-            ScrollView {
-                content.onGeometryChange(for: Bool.self) { $0.frame(in: .global).minY < bar - 6 } action: { scrolled = $0 }
-            }
-            .scrollBounceBehavior(.always)
-            .overlay(alignment: .top) {
-                SettingsTopFade()
-                .frame(height: bar + 26)
-                .offset(y: -bar)
-                .opacity(scrolled ? 1 : 0)
-                .animation(.easeOut(duration: 0.2), value: scrolled)
-                .allowsHitTesting(false)
-            }
-        }
-    }
-}
-
 private struct AboutCard: ViewModifier {
     func body(content: Content) -> some View {
         content
@@ -197,12 +174,13 @@ private struct ReleaseCard: View {
 /// What the app sends where, in words anybody understands.
 private struct PrivacyPage: View {
     private let parts: [(String, String)] = [
-        ("On your Mac", "Elyxar has no server of its own, no account, no ads and no tracking. Your settings, timings, imported files, found lyrics and covers stay on this Mac."),
+        ("On your Mac", "Elyxar has no account, no ads and no tracking. Your settings, timings, imported files, found lyrics and covers stay on this Mac."),
         ("Lyrics", "To find lyrics, the title, artist, album and length of the song that’s playing are sent to LRCLIB, and the title and artist to NetEase Cloud Music."),
         ("Covers", "When a player has no cover or only a blurry one, Elyxar looks for a better one in Apple’s iTunes catalog, by title and artist. You can turn that off under Covers."),
         ("Listen & Sync", "Elyxar listens to the song for a few seconds and compares the words with the lyrics. macOS recognizes the words on this Mac. Only for languages it can’t do here does it use Apple’s servers. The sound is never stored."),
         ("Shazam", "Only when you ask for it: a fingerprint of the sound, not the sound itself, goes to Apple’s Shazam to recognize the song."),
         ("Updates", "Elyxar asks GitHub whether there’s a new version. You can turn that off on the About page."),
+        ("Notices", "Once a day at most, when you open Elyxar, it looks for notices about important updates and new features on nsbmedia.ch. The server receives your IP address and the name of the file, nothing else about you or your Mac. This stops too when you turn off Check Automatically."),
     ]
 
     var body: some View {
@@ -266,12 +244,23 @@ private struct AboutSubpage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content }
-                .frame(maxWidth: 560, alignment: .leading)
-                .padding(.horizontal, 20).padding(.top, 12).padding(.bottom, 30)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 18) {
+                HStack(spacing: 8) {
+                    Button { SettingsNavigation.shared.aboutPage = nil } label: {
+                        Image(systemName: "chevron.left").font(.system(size: 14, weight: .semibold)).foregroundStyle(.secondary)
+                            .frame(width: 24, height: 24).contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).keyboardShortcut("[").help("Back (⌘[)").accessibilityLabel("Back")
+                    PageTitle(title)
+                }
+                .padding(.leading, -2).padding(.bottom, -6)
+                content
+            }
+            .frame(maxWidth: 560, alignment: .leading)
+            .padding(.horizontal, 20).padding(.bottom, 30)
+            .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.always)
-        .modifier(SettingsHeading(title: title) { SettingsNavigation.shared.aboutPage = nil })
+        .pageTop(title)
     }
 }

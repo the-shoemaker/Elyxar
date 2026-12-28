@@ -233,16 +233,19 @@ struct ShortcutRecorder: View {
                     .transition(.opacity)
             }
             Button { recording ? cancel() : begin() } label: {
-                Text(label)
-                    .font(.system(size: 12, weight: .medium, design: .rounded))
-                    .foregroundStyle(labelColor)
-                    .frame(minWidth: 104)
-                    .padding(.vertical, 4)
-                    .padding(.horizontal, 8)
-                    .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(recording ? 0.14 : 0.07)))
-                    .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
-                        .strokeBorder(recording ? Color.primary.opacity(0.5) : .clear, lineWidth: 1))
-                    .contentTransition(.opacity)
+                HStack(spacing: 4) {
+                    Text(label)
+                    if taken { Image(systemName: "exclamationmark.triangle").accessibilityLabel("Used by another app") }
+                }
+                .font(.system(size: 12, weight: .medium, design: .rounded))
+                .foregroundStyle(labelColor)
+                .frame(minWidth: 104)
+                .padding(.vertical, 4)
+                .padding(.horizontal, 8)
+                .background(RoundedRectangle(cornerRadius: 7, style: .continuous).fill(Color.primary.opacity(recording ? 0.14 : 0.07)))
+                .overlay(RoundedRectangle(cornerRadius: 7, style: .continuous)
+                    .strokeBorder(recording ? Color.primary.opacity(0.5) : .clear, lineWidth: 1))
+                .contentTransition(.opacity)
             }
             .buttonStyle(.plain)
             .overlay(alignment: .trailing) {
@@ -265,13 +268,15 @@ struct ShortcutRecorder: View {
         .onDisappear { cancel() }
     }
 
+    /// macOS or another app already has it, so it does nothing here.
+    private var taken: Bool { !recording && current != nil && center.unavailable.contains(action) }
+
     private var label: String {
         if recording {
             if let pending { return pending.display }
             let mods = Shortcut.modifierSymbols(liveModifiers)
             return mods.isEmpty ? "Type shortcut…" : mods + "…"
         }
-        if center.unavailable.contains(action), let current { return current.display + " ⚠︎" }
         return current?.display ?? "None"
     }
 

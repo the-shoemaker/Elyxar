@@ -1,6 +1,5 @@
 import AppKit
 import Speech
-import SwiftUI
 
 /// Status and requests for the two permissions auto-sync needs.
 /// Both are optional: lyrics and playback work without them.
@@ -80,6 +79,8 @@ final class Permissions: ObservableObject {
                 if let probe = try? SystemAudioCapture(handler: { _ in }) {
                     try? probe.start()
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { probe.stop(); self.refresh(); completion?() }
+                } else {
+                    completion?()
                 }
             }
         }
@@ -113,113 +114,5 @@ final class Permissions: ObservableObject {
         task.arguments = ["-c", "sleep 0.6; /usr/bin/open \"\(path)\""]
         try? task.run()
         NSApp.terminate(nil)
-    }
-}
-
-/// Permission rows with one obvious action each, plus recheck / restart.
-struct PermissionsView: View {
-    @ObservedObject private var permissions = Permissions.shared
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Permissions.Kind.allCases) { kind in
-                row(kind)
-            }
-            HStack(spacing: 14) {
-                Button {
-                    permissions.refresh()
-                } label: { Label("Recheck", systemImage: "arrow.clockwise") }
-                Button {
-                    Permissions.relaunch()
-                } label: { Label("Restart Elyxar", systemImage: "power") }
-                .foregroundStyle(permissions.restartSuggested ? Color.white : Color.white.opacity(0.7))
-                Spacer()
-            }
-            .buttonStyle(.plain)
-            .font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(.white.opacity(0.7))
-            .padding(.top, 2)
-            if permissions.restartSuggested {
-                Text("Permission granted. Restart Elyxar so macOS applies it.")
-                    .font(.system(size: 11)).foregroundStyle(.white.opacity(0.55))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private func row(_ kind: Permissions.Kind) -> some View {
-        let state = permissions.states[kind] ?? .notAsked
-        HStack(spacing: 10) {
-            Image(systemName: kind.symbol)
-                .font(.system(size: 13, weight: .medium))
-                .frame(width: 28, height: 28)
-                .background(Circle().fill(Color(white: 0.18)))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(kind.title).font(.system(size: 13, weight: .medium))
-                Text(statusText(state, kind)).font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-            }
-            Spacer(minLength: 8)
-            switch state {
-            case .granted:
-                Image(systemName: "checkmark.circle.fill").font(.system(size: 16)).foregroundStyle(.green)
-            case .notAsked:
-                PillButton(title: "Allow", prominent: true) { permissions.request(kind) }
-            case .denied:
-                HStack(spacing: 6) {
-                    PillButton(title: "Ask Again", symbol: "arrow.clockwise", prominent: true) { permissions.resetAndRequest(kind) }
-                    IconButton(symbol: "arrow.up.forward.app", size: 12, help: "Open in System Settings") { permissions.openSettings(kind) }
-                }
-            }
-        }
-    }
-
-    private func statusText(_ state: Permissions.State, _ kind: Permissions.Kind) -> String {
-        switch state {
-        case .granted: return "Allowed"
-        case .denied: return "Off. Ask again, or turn it on in System Settings."
-        case .notAsked: return kind.detail
-        }
-    }
-}
-
-/// First launch: what Elyxar does and the optional permissions.
-struct OnboardingView: View {
-    @ObservedObject private var permissions = Permissions.shared
-    let finish: () -> Void
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            HStack(spacing: 12) {
-                Image(nsImage: NSApp.applicationIconImage).resizable().frame(width: 52, height: 52)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("Welcome to Elyxar").font(.system(size: 20, weight: .bold))
-                    Text("Lyrics for whatever is playing, in any app.").font(.system(size: 13)).foregroundStyle(.white.opacity(0.55))
-                }
-            }
-            Text("Lyrics and playback controls work right away. For automatic timing, Elyxar can listen to the music for a few seconds per song. Audio is processed on this Mac and never stored.")
-                .font(.system(size: 13)).foregroundStyle(.white.opacity(0.75))
-                .fixedSize(horizontal: false, vertical: true)
-            SectionLabel(title: "Auto-sync permissions (optional)")
-            PermissionsView()
-                .padding(14)
-                .background(RoundedRectangle(cornerRadius: 12, style: .continuous).fill(Color(white: 0.12)))
-            Text("After turning on System Audio Recording in System Settings, use Restart Elyxar. Setup continues here.")
-                .font(.system(size: 11)).foregroundStyle(.white.opacity(0.45))
-                .fixedSize(horizontal: false, vertical: true)
-            HStack {
-                Button("Skip") { finish() }
-                    .buttonStyle(.plain).font(.system(size: 13, weight: .semibold)).foregroundStyle(.white.opacity(0.6))
-                Spacer()
-                PillButton(title: permissions.allGranted ? "Done" : "Continue", prominent: true) {
-                    if permissions.allGranted { Settings.shared.autoSyncListening = true }
-                    finish()
-                }
-            }
-        }
-        .padding(24)
-        .frame(width: 440)
-        .foregroundStyle(.white)
-        .background(Color(white: 0.07))
-        .preferredColorScheme(.dark)
     }
 }

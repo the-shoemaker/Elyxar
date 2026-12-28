@@ -157,7 +157,9 @@ includes it. If you find a song with wrong or missing lyrics, contributing to LR
 
 - No accounts, no analytics, no tracking.
 - Network requests: lyrics lookups (LRCLIB, NetEase), cover lookups (iTunes Search, optional),
-  Shazam when you ask for it, and the update check (GitHub).
+  Shazam when you ask for it, the update check (GitHub), and once a day at most a look for
+  notices about important updates and new features (nsbmedia.ch, which sees your IP address and the
+  name of the file). Turning off Check Automatically under About stops the last two.
 - Listen & Sync recognizes the words on your Mac. For languages macOS can't do there, it uses Apple's
   servers. The sound is never stored.
 

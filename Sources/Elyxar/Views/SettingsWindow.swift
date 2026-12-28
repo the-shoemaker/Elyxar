@@ -131,14 +131,16 @@ private struct SettingsPage<Content: View>: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 18) { content }
-                .padding(.horizontal, 20)
-                .padding(.top, 8)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
+            VStack(alignment: .leading, spacing: 18) {
+                PageTitle(title).padding(.horizontal, 6).padding(.bottom, -8)
+                content
+            }
+            .padding(.horizontal, 20)
+            .padding(.bottom, 24)
+            .frame(maxWidth: .infinity)
         }
         .scrollBounceBehavior(.always) // rubber band like every native page, even when it all fits
-        .modifier(SettingsHeading(title: title))
+        .pageTop(title)
     }
 }
 
@@ -297,8 +299,8 @@ private struct GeneralPane: View {
                     if login.needsApproval { Button("Open Settings") { login.openSystemSettings() } }
                     Toggle("Open at Login", isOn: Binding(get: { login.isOn }, set: { login.set($0) })).toggleStyle(.switch).labelsHidden()
                 }
-                SettingsRow(symbol: "hand.wave", tint: .yellow, title: "Welcome Screen") {
-                    Button("Show Again") { AppDelegate.shared?.showOnboarding() }
+                SettingsRow(symbol: "hand.wave", tint: .yellow, title: "Show Welcome Again") {
+                    Button("Show") { Screens.shared.show(.welcome) }
                 }
             }
         }
