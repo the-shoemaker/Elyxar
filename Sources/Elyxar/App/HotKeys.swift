@@ -204,7 +204,6 @@ struct ShortcutRecorder: View {
     @State private var pending: Shortcut?
     @State private var liveModifiers: UInt32 = 0
     @State private var hint: String?
-    @State private var hovering = false
     @State private var monitor: Any?
 
     private var current: Shortcut? { center.shortcuts[action] }
@@ -221,7 +220,6 @@ struct ShortcutRecorder: View {
             }
             PartShortcut(current?.display, held: pending?.display ?? Shortcut.modifierSymbols(liveModifiers), isRecording: recording,
                          isTaken: center.unavailable.contains(action), record: begin, stop: cancel, remove: { center.set(nil, for: action) })
-                .onHover { hovering = $0 }
         }
         .animation(.easeInOut(duration: 0.2), value: hint)
     }
@@ -238,8 +236,8 @@ struct ShortcutRecorder: View {
                 liveModifiers = Shortcut.carbonModifiers(event.modifierFlags)
                 return nil
             case .leftMouseDown:
-                // Clicking anywhere else cancels. The field itself has its own button for that.
-                if !hovering { DispatchQueue.main.async { if recording { cancel() } } }
+                // Clicking anywhere else cancels.
+                DispatchQueue.main.async { if recording { cancel() } }
                 return event
             default:
                 break

@@ -33,7 +33,7 @@ targets:
       - ../../Sources/Elyxar/App/Settings.swift
       - ../../Sources/Elyxar/Views/Controls.swift
       - ../../Sources/Elyxar/Views/LyricsView.swift
-      - path: ../../assets/demo/neon-tides.lrc
+      - path: ../../assets/demo/leave-it-running.lrc
         buildPhase: resources
     settings:
       base:

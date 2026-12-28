@@ -242,12 +242,12 @@ final class AppModel: ObservableObject {
 
     /// A made-up song with word timing, a duet and backing vocals, to try everything without music playing.
     func startDemo() {
-        guard let url = Bundle.main.url(forResource: "neon-tides", withExtension: "lrc"),
+        guard let url = Bundle.main.url(forResource: "leave-it-running", withExtension: "lrc"),
               let text = try? String(contentsOf: url, encoding: .utf8),
-              let demo = LyricsParser.parse(text, duration: 56) else { return }
+              let demo = LyricsParser.parse(text, duration: 60) else { return }
         overrideBaseline = playback?.track.title
         shazamOverride = true
-        let track = TrackInfo(title: "Neon Tides", artist: "The Paper Lanterns", album: "Night Signals", duration: 56, bundle: nil)
+        let track = TrackInfo(title: "Leave It Running", artist: "Halden Row", album: "Local Time", duration: 60, bundle: nil)
         withAnimation(.easeInOut(duration: 0.4)) {
             playback = Playback(track: track, elapsed: 4, sampledAt: Date(), rate: 1, isPlaying: true, appName: "Demo", bundle: nil)
             currentTrack = track

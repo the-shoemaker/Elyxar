@@ -346,7 +346,9 @@ final class AppPermissionList: ObservableObject {
     @Published var status: [String: AppPermissionStatus] = [:]
     @Published private var asked: Set<String> = []
     @Published var step = 0
-    init(_ all: [AppPermission]) { self.all = all }
+    /// What the app is started with when it restarts from here, so that it comes back to where it was.
+    let arguments: [String]
+    init(_ all: [AppPermission], arguments: [String] = []) { self.all = all; self.arguments = arguments }
 
     func refresh() async { for p in all { let s = await p.status(); if status[p.id] != s { status[p.id] = s } } }
     func follow() async { while !Task.isCancelled { await refresh(); try? await Task.sleep(for: .seconds(1)) } }
@@ -373,8 +375,8 @@ final class AppPermissionList: ObservableObject {
         #endif
     }
     #if os(macOS)
-    static func restart() {
-        let c = NSWorkspace.OpenConfiguration(); c.createsNewApplicationInstance = true
+    func restart() {
+        let c = NSWorkspace.OpenConfiguration(); c.createsNewApplicationInstance = true; c.arguments = arguments
         NSWorkspace.shared.openApplication(at: Bundle.main.bundleURL, configuration: c) { _, error in
             if error == nil { DispatchQueue.main.async { NSApp.terminate(nil) } }
         }
@@ -403,7 +405,7 @@ struct AppPermissionEnd: View {
         case nil: Color.clear.frame(width: 1, height: 1)
         case .allowed: PartStatus(words.allowed, .good)
         #if os(macOS)
-        case .needsRestart: Button(words.restart) { AppPermissionList.restart() }
+        case .needsRestart: Button(words.restart) { list.restart() }
         #endif
         default:
             if list.needsSettings(permission) {

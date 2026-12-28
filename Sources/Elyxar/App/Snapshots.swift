@@ -16,27 +16,11 @@ enum Snapshots {
         let model = AppModel.shared
         let lyricsPath = ProcessInfo.processInfo.environment["ELYXAR_SNAPSHOT_LYRICS"] ?? ""
         let lyrics = (try? String(contentsOfFile: lyricsPath, encoding: .utf8)).flatMap { LyricsParser.parse($0, duration: 216) }
-        // A made-up song (assets/demo/neon-tides.lrc), so renders never contain anyone's real lyrics.
-        let track = TrackInfo(title: "Neon Tides", artist: "The Paper Lanterns", album: "Night Signals", duration: 216, bundle: nil)
-        let position = Double(ProcessInfo.processInfo.environment["ELYXAR_SNAPSHOT_TIME"] ?? "") ?? 21.9
+        // A made-up song (assets/demo/leave-it-running.lrc, with its cover beside it), so renders never contain anyone's real lyrics.
+        let track = TrackInfo(title: "Leave It Running", artist: "Halden Row", album: "Local Time", duration: 216, bundle: nil)
+        let position = Double(ProcessInfo.processInfo.environment["ELYXAR_SNAPSHOT_TIME"] ?? "") ?? 24.9
         let playback = Playback(track: track, elapsed: position, sampledAt: Date(), rate: 0, isPlaying: false, appName: "Music", bundle: nil)
-        let art = NSImage(size: NSSize(width: 600, height: 600), flipped: false) { rect in
-            // An original cover for the made-up album: night gradient, a neon sun, water lines.
-            NSGradient(colors: [NSColor(red: 0.06, green: 0.04, blue: 0.2, alpha: 1), NSColor(red: 0.42, green: 0.1, blue: 0.45, alpha: 1),
-                                NSColor(red: 0.98, green: 0.45, blue: 0.4, alpha: 1)])!.draw(in: rect, angle: -90)
-            let sun = NSRect(x: rect.midX - 130, y: rect.midY - 70, width: 260, height: 260)
-            NSGradient(colors: [NSColor(red: 1, green: 0.85, blue: 0.4, alpha: 1), NSColor(red: 1, green: 0.3, blue: 0.55, alpha: 1)])!
-                .draw(in: NSBezierPath(ovalIn: sun), angle: -90)
-            NSColor(red: 0.06, green: 0.04, blue: 0.2, alpha: 1).setFill()
-            NSRect(x: 0, y: 0, width: rect.width, height: rect.midY - 20).fill()
-            for i in 0..<7 {
-                let y = rect.midY - 40 - CGFloat(i) * 34
-                let inset = CGFloat(i) * 18 + 60
-                NSColor(red: 1, green: 0.45, blue: 0.6, alpha: 0.7 - CGFloat(i) * 0.08).setFill()
-                NSBezierPath(roundedRect: NSRect(x: inset, y: y, width: rect.width - inset * 2, height: 7), xRadius: 3.5, yRadius: 3.5).fill()
-            }
-            return true
-        }
+        let art = lyricsPath.isEmpty ? nil : NSImage(contentsOf: URL(fileURLWithPath: lyricsPath).deletingPathExtension().appendingPathExtension("png"))
         let readme = ProcessInfo.processInfo.environment["ELYXAR_SNAPSHOT_STYLE"] == "readme"
         let window = controller.window
         let original = (settings.displayMode, settings.syncMode, settings.backgroundOpacity, settings.showPlayer, settings.widgetMode, settings.autoTextSize)
@@ -45,15 +29,16 @@ enum Snapshots {
         settings.trafficLightsOnHover = ProcessInfo.processInfo.environment["ELYXAR_SNAPSHOT_LIGHTS"] == nil
         typealias Step = (name: String, size: NSSize, setup: () -> Void)
         let readmeSteps: [Step] = [
-            ("hero", NSSize(width: 980, height: 560), { settings.displayMode = .scroll; settings.syncMode = .word; settings.showPlayer = true
-                settings.backgroundOpacity = 1; settings.backgroundBlur = 0; settings.autoTextSize = true
+            ("hero", NSSize(width: 1060, height: 560), { settings.displayMode = .scroll; settings.syncMode = .word; settings.showPlayer = true
+                settings.backgroundOpacity = 1; settings.backgroundBlur = 0; settings.autoTextSize = false; settings.textSize = 35
                 model.debugInject(playback, lyrics: lyrics, artwork: art) }),
-            ("scroll", NSSize(width: 520, height: 600), {}),
-            ("karaoke", NSSize(width: 680, height: 420), { settings.displayMode = .karaoke }),
-            ("not-synced", NSSize(width: 520, height: 560), { settings.displayMode = .scroll; settings.syncMode = .off }),
-            ("player", NSSize(width: 560, height: 420), { settings.syncMode = .word; controller.state.mouseInside = true }),
+            ("scroll", NSSize(width: 560, height: 560), { settings.textSize = 25 }),
+            ("karaoke", NSSize(width: 690, height: 380), { settings.displayMode = .karaoke; settings.textSize = 32 }),
+            ("not-synced", NSSize(width: 560, height: 560), { settings.displayMode = .scroll; settings.syncMode = .off; settings.textSize = 25 }),
+            ("player", NSSize(width: 560, height: 420), { settings.syncMode = .word; settings.textSize = 26; controller.state.mouseInside = true }),
             ("translucent", NSSize(width: 560, height: 420), { controller.state.mouseInside = false; settings.backgroundOpacity = 0.3 }),
-            ("widget", NSSize(width: 400, height: 150), { settings.widgetMode = true; settings.widgetOpacity = 0.45 }),
+            ("widget", NSSize(width: 440, height: 150), { settings.widgetMode = true; settings.widgetOpacity = 0.5; settings.widgetBlur = 0
+                settings.widgetAutoTextSize = false; settings.widgetTextSize = 22 }),
         ]
         let steps: [Step] = readme ? readmeSteps : [
             ("scroll-word", NSSize(width: 520, height: 640), { settings.displayMode = .scroll; settings.syncMode = .word; model.debugInject(playback, lyrics: lyrics, artwork: art) }),
@@ -74,20 +59,24 @@ enum Snapshots {
             ("widget-karaoke", NSSize(width: 380, height: 150), { settings.displayMode = .karaoke }),
         ]
 
-        /// README style: the window floating on a colourful "desktop" with a soft shadow.
-        func composeReadme(_ rep: NSBitmapImageRep, size: NSSize) -> NSImage {
+        /// README style: the window on a plain, flat colour with a soft shadow.
+        func composeReadme(_ rep: NSBitmapImageRep, size: NSSize, seeThrough: Bool) -> NSImage {
             let pad: CGFloat = 56
             let canvas = NSSize(width: size.width + pad * 2, height: size.height + pad * 2)
             let image = NSImage(size: canvas)
             image.lockFocus()
-            NSGradient(colors: [NSColor(red: 0.16, green: 0.2, blue: 0.45, alpha: 1), NSColor(red: 0.55, green: 0.25, blue: 0.55, alpha: 1),
-                                NSColor(red: 0.95, green: 0.55, blue: 0.45, alpha: 1)])!.draw(in: NSRect(origin: .zero, size: canvas), angle: -35)
-            for (x, y, r, a) in [(0.2, 0.75, 260.0, 0.22), (0.85, 0.3, 320.0, 0.18), (0.6, 0.9, 180.0, 0.15)] as [(CGFloat, CGFloat, CGFloat, CGFloat)] {
-                NSColor.white.withAlphaComponent(a).setFill()
-                NSBezierPath(ovalIn: NSRect(x: canvas.width * x - r, y: canvas.height * y - r, width: r * 2, height: r * 2)).fill()
+            let whole = NSRect(origin: .zero, size: canvas)
+            NSColor(red: 0.91, green: 0.894, blue: 0.863, alpha: 1).setFill()
+            whole.fill()
+            if seeThrough {
+                // Broad bands, so that there is something to see behind the lyrics.
+                NSColor(red: 0.6, green: 0.26, blue: 0.16, alpha: 1).setFill()
+                whole.fill()
+                NSColor(red: 0.45, green: 0.18, blue: 0.11, alpha: 1).setFill()
+                for y in stride(from: CGFloat(0), to: canvas.height, by: 88) { NSRect(x: 0, y: y, width: canvas.width, height: 44).fill() }
             }
             let shadow = NSShadow()
-            shadow.shadowColor = NSColor.black.withAlphaComponent(0.45)
+            shadow.shadowColor = NSColor.black.withAlphaComponent(0.28)
             shadow.shadowBlurRadius = 30
             shadow.shadowOffset = NSSize(width: 0, height: -10)
             NSGraphicsContext.saveGraphicsState()
@@ -137,12 +126,19 @@ enum Snapshots {
             let step = steps[index]
             step.setup()
             window.setContentSize(step.size)
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.3) {
+            // Start the song again once the window has its size: it stands still, so the lyrics wouldn't find their line by themselves.
+            if readme { DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                model.debugInject(nil, lyrics: nil, artwork: nil)
+                model.debugInject(playback, lyrics: lyrics, artwork: art)
+            } }
+            // Where the real pointer happens to be doesn't matter, only what the picture is meant to show.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { controller.state.mouseInside = ["player", "small-hover", "hover-short"].contains(step.name) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (readme ? 2.4 : 1.6)) {
                 guard let view = window.contentView?.superview ?? window.contentView,
                       let rep = view.bitmapImageRepForCachingDisplay(in: view.bounds) else { shoot(index + 1); return }
                 view.cacheDisplay(in: view.bounds, to: rep)
                 // Composite over a mid-grey "desktop" so translucency is visible.
-                let image = readme ? composeReadme(rep, size: view.bounds.size) : NSImage(size: view.bounds.size)
+                let image = readme ? composeReadme(rep, size: view.bounds.size, seeThrough: ["translucent", "widget"].contains(step.name)) : NSImage(size: view.bounds.size)
                 if !readme {
                     image.lockFocus()
                     NSColor(calibratedRed: 0.35, green: 0.42, blue: 0.5, alpha: 1).setFill()

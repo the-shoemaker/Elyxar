@@ -47,6 +47,8 @@ struct LyricsLayout {
 /// Where rows sit inside the viewport. A plain reference box: updating it never re-renders anything.
 final class RowPositions {
     var frames: [Int: CGRect] = [:]
+    /// Waits for the lines to have their final heights after the window or the text changed its size.
+    var settle: DispatchWorkItem?
 }
 
 /// Synced lyrics, scroll mode: centred, scrollable, follows playback.
@@ -130,7 +132,12 @@ struct SyncedLyricsView: View {
                     let settling = Date().timeIntervalSince(appearedAt) < 1.2
                     scroll(proxy, size: geo.size, animated: !windowState.isLiveResizing && !settling, gentle: fromGap)
                 }
-                .onChange(of: geo.size, initial: true) { _, size in lastSize = size; scroll(proxy, size: size, animated: false) }
+                .onChange(of: geo.size, initial: true) { _, size in
+                    lastSize = size
+                    scroll(proxy, size: size, animated: false)
+                    settle(proxy)
+                }
+                .onChange(of: layout.fontSize) { settle(proxy) }
                 .onChange(of: model.following) { _, following in if following { scrolledBack = false } }
             }
         }
@@ -160,6 +167,28 @@ struct SyncedLyricsView: View {
         }
     }
 
+    /// Lines outside the view only have estimated heights and a new text size glides in, so the line being sung can
+    /// drift away after the first jump. While a song is paused no next line would put that right, so keep an eye on it
+    /// for a second and bring it back when it's off.
+    private func settle(_ proxy: ScrollViewProxy, row: Int? = nil, checks: Int = 9) {
+        positions.settle?.cancel()
+        guard checks > 0 else { return }
+        let row = row ?? model.activeRow
+        let work = DispatchWorkItem {
+            // The next line glides in by itself, and someone looking around isn't pulled back.
+            guard model.following, model.activeRow == row, let size = lastSize else { return }
+            if !isInPlace(row: row, size: size) { scroll(proxy, size: size, animated: false) }
+            settle(proxy, row: row, checks: checks - 1)
+        }
+        positions.settle = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.12, execute: work)
+    }
+
+    private func isInPlace(row: Int, size: CGSize) -> Bool {
+        guard let frame = positions.frames[max(row, 0)] else { return false }
+        return abs(frame.minY - anchor(for: size) * (size.height - frame.height)) < 2
+    }
+
     /// The row sitting at the reading line right now (from the last known positions of visible rows).
     private func rowAtReadingLine(size: CGSize) -> Int? {
         let y = anchor(for: size) * size.height
@@ -174,8 +203,7 @@ struct SyncedLyricsView: View {
         guard !model.following, !scrolledBack, Date().timeIntervalSince(lastUserScroll) > 0.9 else { return }
         // Only trust positions of rows that are actually on screen.
         guard frame.maxY > 0, frame.minY < size.height else { return }
-        let a = anchor(for: size)
-        let followedY = a * size.height - a * frame.height
+        let followedY = anchor(for: size) * (size.height - frame.height)
         if frame.minY >= followedY - layout.fontSize * 0.6 {
             model.following = true
         }

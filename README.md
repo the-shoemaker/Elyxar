@@ -32,8 +32,8 @@ Now Playing. Elyxar finds the lyrics and follows along, line by line or word by 
 account and nothing to set up. It's a 4 MB native app that opens instantly and uses almost no CPU
 while it waits for the next line.
 
-> The screenshots use *Neon Tides* by *The Paper Lanterns*, a song that doesn't exist.
-> Its lyrics are in [`assets/demo/neon-tides.lrc`](assets/demo/neon-tides.lrc) if you want to try the file import.
+> The screenshots use *Leave It Running* by *Halden Row*, a song that doesn't exist.
+> Its lyrics are in [`assets/demo/leave-it-running.lrc`](assets/demo/leave-it-running.lrc) if you want to try the file import.
 
 ## Install
 

@@ -58,8 +58,9 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Never commit personal information: no real names, emails, Apple ID, Team ID, or local paths with
   user names. Signing teams stay in gitignored files (`archive/iOS/Signing.local.xcconfig`).
 - Commits use the GitHub noreply identity that is already configured.
-- Screenshots and demo data use only the fictional song in `assets/demo/` (*Neon Tides* by
-  *The Paper Lanterns*). Never ship copyrighted lyrics or artwork.
+- Screenshots and demo data use only the fictional song in `assets/demo/` (*Leave It Running* by
+  *Halden Row*). Never ship copyrighted lyrics or artwork. The look around it is plain and grown-up:
+  flat colours, no neon, no glow, nothing cute.
 
 ## UI conventions
 

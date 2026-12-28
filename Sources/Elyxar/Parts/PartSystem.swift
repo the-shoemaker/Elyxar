@@ -41,9 +41,10 @@ struct PartPermissions: View {
     @StateObject private var list: AppPermissionList
 
     /// `restart`: Mac, for permissions such as screen recording that sometimes only work after the app was opened again.
-    init(_ title: LocalizedStringResource? = nil, note: LocalizedStringResource? = nil, restart: Bool = false, _ all: [AppPermission]) {
+    /// `arguments`: what it is opened with then. An app without a Dock icon needs this to show its settings again, or it seems to be gone.
+    init(_ title: LocalizedStringResource? = nil, note: LocalizedStringResource? = nil, restart: Bool = false, arguments: [String] = [], _ all: [AppPermission]) {
         self.title = title?.text; self.note = note?.text; self.restart = restart
-        _list = StateObject(wrappedValue: AppPermissionList(all))
+        _list = StateObject(wrappedValue: AppPermissionList(all, arguments: arguments))
     }
 
     var body: some View {
@@ -55,7 +56,7 @@ struct PartPermissions: View {
         #if os(macOS)
         if restart {
             PartCard {
-                LabeledContent { Button(AppScreenWords.current.restart) { AppPermissionList.restart() } } label: {
+                LabeledContent { Button(AppScreenWords.current.restart) { list.restart() } } label: {
                     Text(partSay("Just allowed something?", "Gerade etwas erlaubt?"))
                     Text(partSay("Sometimes it only works after a restart.", "Manchmal gilt es erst nach einem Neustart."))
                 }
@@ -119,6 +120,13 @@ struct PartLogin: View {
 /// The field for a keyboard shortcut. Only the look: listening to the keys and registering the shortcut stays with the app.
 struct PartShortcut: View {
     private let keys: String?, held: String, isRecording: Bool, isTaken: Bool, record: () -> Void, stop: () -> Void, remove: () -> Void
+    /// Many apps end the recording as soon as the mouse goes down anywhere. By the time it comes up, the × would mean "remove"
+    /// and the field "record": the click that cancels must do nothing more.
+    @StateObject private var click = Click()
+    private final class Click: ObservableObject {
+        var ended = Date.distantPast
+        var isTheSame: Bool { Date().timeIntervalSince(ended) < 0.6 }
+    }
     /// `keys`: such as "⌃⌥C", nil without one. `held`: the modifier keys pressed down while recording. `isTaken`: another app or macOS already has it.
     init(_ keys: String?, held: String = "", isRecording: Bool, isTaken: Bool = false, record: @escaping () -> Void, stop: @escaping () -> Void, remove: @escaping () -> Void) {
         self.keys = keys; self.held = held; self.isRecording = isRecording; self.isTaken = isTaken; self.record = record; self.stop = stop; self.remove = remove
@@ -128,7 +136,7 @@ struct PartShortcut: View {
     var body: some View {
         HStack(spacing: 6) {
             if isTaken, !isRecording, keys != nil { Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.orange).help(taken).accessibilityLabel(taken) }
-            Button { isRecording ? stop() : record() } label: {
+            Button { if isRecording { stop() } else if !click.isTheSame { record() } } label: {
                 Text(text).foregroundStyle(isRecording || keys == nil ? .secondary : .primary).lineLimit(1).fixedSize()
                     .padding(.leading, 10).padding(.trailing, hasEnd ? 26 : 10).frame(minWidth: 84, minHeight: 24)
                     .background(Color.primary.opacity(0.07), in: .rect(cornerRadius: 7, style: .continuous))
@@ -138,11 +146,12 @@ struct PartShortcut: View {
             .buttonStyle(.plain)
             .overlay(alignment: .trailing) {
                 if hasEnd {
-                    Button { isRecording ? stop() : remove() } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(.tertiary).frame(width: 24, height: 24).contentShape(.rect) }
+                    Button { if isRecording { stop() } else if !click.isTheSame { remove() } } label: { Image(systemName: "xmark.circle.fill").font(.system(size: 12)).foregroundStyle(.tertiary).frame(width: 24, height: 24).contentShape(.rect) }
                         .buttonStyle(.plain).help(end).accessibilityLabel(end)
                 }
             }
         }
+        .onChange(of: isRecording) { _, now in if !now { click.ended = Date() } }
         .onDisappear { if isRecording { stop() } }
     }
     private var hasEnd: Bool { isRecording || keys != nil }
