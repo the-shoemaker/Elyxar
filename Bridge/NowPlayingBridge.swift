@@ -5,10 +5,11 @@
 // into perl and calls `elyxar_bridge_run`. The bridge then:
 //   • enumerates every app registered with Now Playing (not only the system's
 //     "current" one — Electron players like Chromatix often never become current)
-//   • reads each player directly and follows the one that is actually playing
+//   • reads each player directly and follows the one that is actually playing,
+//     or the one Elyxar asked to stay with, and names the others that are playing
 //   • prints one JSON line whenever that state changes
 //   • reads text commands from stdin (play, pause, toggle, next, prev, seek <s>)
-//     and sends them to the followed player
+//     and sends them to the followed player; hold <pid> / release choose it
 //   • exits as soon as stdin closes (i.e. when Elyxar quits)
 // Event driven, plus a light 5s safety refresh; near zero CPU while idle.
 
@@ -50,6 +51,8 @@ private var lastPayload: Data?
 
 /// The player we currently follow (for commands).
 private var followed: (pid: Int32, path: NSObject)?
+/// The player Elyxar wants to stay with, whatever else starts playing.
+private var held: Int32?
 
 private func emit(_ object: [String: Any]) {
     let clean = object.filter { ($0.value as? Double)?.isFinite != false }
@@ -189,10 +192,14 @@ private func readState() {
     let pausedFallback: Reading? = followed != nil
         ? readings.first { $0.player.pid == followed?.pid }
         : (readings.first { $0.player.pid == currentPID } ?? readings.first)
-    let chosen = readings.first { isPlaying($0) && $0.player.pid == currentPID }
+    let natural = readings.first { isPlaying($0) && $0.player.pid == currentPID }
         ?? readings.first { isPlaying($0) && $0.player.pid == followed?.pid }
         ?? readings.first(where: isPlaying)
         ?? pausedFallback
+    // An app that was quit can't be held. One that only dropped its song (many do on pause) is reported as empty,
+    // so Elyxar can decide how long to wait for it.
+    if let pid = held, kill(pid, 0) != 0 { held = nil }
+    let chosen = held != nil ? readings.first { $0.player.pid == held } : natural
 
     var info: [String: Any]
     var playing: Bool
@@ -211,9 +218,9 @@ private func readState() {
             appName = FileManager.default.displayName(atPath: url.path).replacingOccurrences(of: ".app", with: "")
         }
     } else {
-        info = all.isEmpty ? readSystem() : [:]
+        info = all.isEmpty && held == nil ? readSystem() : [:]
         playing = ((info["kMRMediaRemoteNowPlayingInfoPlaybackRate"] as? NSNumber)?.doubleValue ?? 0) > 0
-        followed = nil
+        if held == nil { followed = nil }
     }
 
     func str(_ key: String) -> String? { info["kMRMediaRemoteNowPlayingInfo" + key] as? String }
@@ -231,6 +238,17 @@ private func readState() {
     reply["pid"] = Int(pid)
     reply["bundle"] = bundle
     reply["appName"] = appName
+
+    // Whoever else is playing, first the one that would be followed if none was held.
+    let others = readings.filter { isPlaying($0) && $0.player.pid != pid }
+        .sorted { a, b in a.player.pid == natural?.player.pid && b.player.pid != natural?.player.pid }
+    reply["others"] = others.map { other -> [String: Any] in
+        func text(_ key: String) -> String { other.info["kMRMediaRemoteNowPlayingInfo" + key] as? String ?? "" }
+        let duration = (other.info["kMRMediaRemoteNowPlayingInfoDuration"] as? NSNumber)?.doubleValue ?? 0
+        return ["pid": Int(other.player.pid), "title": text("Title"), "artist": text("Artist"), "album": text("Album"),
+                "duration": duration.isFinite ? duration : 0, "bundle": other.player.bundle ?? "",
+                "preferred": other.player.pid == natural?.player.pid]
+    }
 
     // Artwork only travels when the track changed (and the app keeps the last one).
     let artKey = "\(pid)|\(reply["title"] ?? "")|\(reply["artist"] ?? "")"
@@ -290,11 +308,14 @@ private func perform(_ line: String) {
             let key = stringConstant("kMRMediaRemoteOptionPlaybackPosition") ?? "kMRMediaRemoteOptionPlaybackPosition"
             send(24, options: [key: max(0, seconds)])
         }
+    case "hold": held = parts.count > 1 ? Int32(parts[1]) : nil
+    case "release": held = nil
     case "refresh":
         lastPayload = nil
         lastArtworkKey = nil
     default: return
     }
+    if verb == "hold" || verb == "release" { readState(); return }
     worker.asyncAfter(deadline: .now() + 0.2) { readState() }
 }
 

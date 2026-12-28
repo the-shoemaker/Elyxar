@@ -7,6 +7,7 @@ import Foundation
 final class NowPlayingService {
     var onUpdate: ((Playback?) -> Void)?
     var onArtwork: ((NSImage?) -> Void)?
+    var onOthers: (([OtherPlayer]) -> Void)?
 
     private var process: Process?
     private var input: FileHandle?
@@ -14,6 +15,16 @@ final class NowPlayingService {
     private var restartDelay: TimeInterval = 0.5
     private var stopped = false
     private var lastTrackKey = ""
+    private var held: Int?
+
+    /// Stays with this player whatever else starts, or goes back to whoever is playing.
+    func hold(_ pid: Int?) {
+        guard pid != held else { return }
+        held = pid
+        sendHold()
+    }
+
+    private func sendHold() { send(held.map { "hold \($0)" } ?? "release") }
 
     private var bridgePaths: (script: String, library: String)? {
         let bundle = Bundle.main
@@ -55,6 +66,7 @@ final class NowPlayingService {
             try process.run()
             self.process = process
             self.input = stdin.fileHandleForWriting
+            if held != nil { sendHold() } // a restarted bridge doesn't know
         } catch {
             NSLog("Elyxar: could not start bridge: \(error)")
         }
@@ -94,6 +106,7 @@ final class NowPlayingService {
 
     private func handle(_ o: [String: Any]) {
         restartDelay = 0.5
+        defer { onOthers?(others(in: o)) }
         guard o["error"] == nil else { onUpdate?(nil); return }
         let title = (o["title"] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else {
@@ -123,7 +136,7 @@ final class NowPlayingService {
         if !elapsed.isFinite { elapsed = 0 }
 
         let playback = Playback(track: track, elapsed: elapsed, sampledAt: sampled, rate: rate, isPlaying: playing,
-                                appName: o["appName"] as? String, bundle: o["bundle"] as? String)
+                                appName: o["appName"] as? String, bundle: o["bundle"] as? String, pid: o["pid"] as? Int)
 
         let trackKey = "\(title)|\(track.artist)"
         let changed = trackKey != lastTrackKey
@@ -134,5 +147,15 @@ final class NowPlayingService {
             onArtwork?(nil)
         }
         onUpdate?(playback)
+    }
+
+    private func others(in o: [String: Any]) -> [OtherPlayer] {
+        (o["others"] as? [[String: Any]] ?? []).compactMap { other in
+            guard let pid = other["pid"] as? Int, let title = (other["title"] as? String)?.trimmingCharacters(in: .whitespacesAndNewlines), !title.isEmpty else { return nil }
+            let track = TrackInfo(title: title, artist: (other["artist"] as? String ?? "").trimmingCharacters(in: .whitespaces),
+                                  album: other["album"] as? String ?? "", duration: other["duration"] as? Double ?? 0,
+                                  bundle: (other["bundle"] as? String).flatMap { $0.isEmpty ? nil : $0 })
+            return OtherPlayer(track: track, pid: pid, preferred: other["preferred"] as? Bool ?? false)
+        }
     }
 }

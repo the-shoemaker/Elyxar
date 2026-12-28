@@ -15,13 +15,20 @@ enum LyricsState: Equatable {
 final class AppModel: ObservableObject {
     static let shared = AppModel()
 
-    @Published private(set) var playback: Playback?
+    @Published private(set) var playback: Playback? {
+        didSet {
+            guard playback?.isPlaying != oldValue?.isPlaying || playback?.pid != oldValue?.pid else { return }
+            DispatchQueue.main.async { [weak self] in self?.choosePlayer() }
+        }
+    }
     @Published private(set) var artwork: NSImage?
     @Published private(set) var lyrics: Lyrics? { didSet { if lyrics != oldValue { rows = LyricsRow.build(lyrics) } } }
     @Published private(set) var rows: [LyricsRow] = []
     /// Index into `rows` of the row being sung (-1 before anything starts).
     @Published private(set) var activeRow: Int = -1
-    @Published private(set) var state: LyricsState = .nothingPlaying
+    @Published private(set) var state: LyricsState = .nothingPlaying {
+        didSet { if state != oldValue { DispatchQueue.main.async { [weak self] in self?.choosePlayer() } } }
+    }
     @Published private(set) var activeIndex: Int = -1
     @Published private(set) var offset: Double = 0
     /// False while the user scrolls freely; the view stops following playback.
@@ -43,6 +50,7 @@ final class AppModel: ObservableObject {
     private init() {
         nowPlaying.onUpdate = { [weak self] playback in self?.apply(playback) }
         nowPlaying.onArtwork = { [weak self] image in self?.applyArtwork(image) }
+        nowPlaying.onOthers = { [weak self] others in self?.othersChanged(others) }
     }
 
     func start() { nowPlaying.start() }
@@ -83,6 +91,7 @@ final class AppModel: ObservableObject {
 
     /// Restarts the Now Playing bridge and searches again.
     func rescan() {
+        misses = [:]
         nowPlaying.stop()
         nowPlaying.start()
         if currentTrack != nil, state != .found { retryLookup() }
@@ -102,9 +111,77 @@ final class AppModel: ObservableObject {
         scheduleBoundary()
     }
 
+    // MARK: Which player to show
+
+    /// Whoever else is playing. They only take over with lyrics, so a video without any doesn't push away a song.
+    private var others: [OtherPlayer] = []
+    private var misses: [String: Int] = [:]
+    private var otherCheck: Task<Void, Never>?
+    /// Lyrics found before switching, so the old ones fade straight into them.
+    private var readyLyrics: (key: String, lyrics: Lyrics)?
+
+    private func othersChanged(_ new: [OtherPlayer]) {
+        guard new != others else { return }
+        // A song that just turned up gets its tries, also when it had none earlier.
+        for other in new where !others.contains(where: { $0.track.storageKey == other.track.storageKey }) { misses[other.track.storageKey] = nil }
+        others = new
+        choosePlayer()
+    }
+
+    private static func hasWords(_ lyrics: Lyrics?) -> Bool { lyrics.map { !$0.isEmpty && !$0.instrumental } ?? false }
+
+    /// Stays with a player that has lyrics, and looks whether somebody else has some too.
+    private func choosePlayer() {
+        guard !shazamOverride else { checkOthers(others.filter { $0.preferred && !overrideBaseline.contains($0.track.title) }); return }
+        switch state {
+        case .found where !lyricsAreStale && Self.hasWords(lyrics):
+            if let pid = playback?.pid { nowPlaying.hold(pid) }
+            // While the song runs, only what would normally take over is worth a look.
+            checkOthers(isPlaying ? others.filter(\.preferred) : others)
+        case .loading:
+            break // the next song of the same player, or the first one: wait for its answer
+        case .found, .notFound, .nothingPlaying:
+            nowPlaying.hold(nil)
+            checkOthers(others)
+        }
+    }
+
+    private func checkOthers(_ list: [OtherPlayer]) {
+        otherCheck?.cancel()
+        otherCheck = nil
+        let open = list.filter { misses[$0.track.storageKey, default: 0] < 3 }
+        guard !open.isEmpty else { return }
+        otherCheck = Task { [weak self] in
+            var delay = 0.5 // players often send title and artist a moment apart
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(delay))
+                for other in open {
+                    guard !Task.isCancelled, let self else { return }
+                    guard self.misses[other.track.storageKey, default: 0] < 3 else { continue }
+                    var found = TrackMemory.shared.localLyrics(for: other.track)
+                    if found == nil { found = await LyricsProvider.shared.lyrics(for: other.track) }
+                    guard !Task.isCancelled else { return }
+                    if let found, Self.hasWords(found) { self.switchTo(other, lyrics: found); return }
+                    self.misses[other.track.storageKey, default: 0] += 1
+                }
+                guard let self, open.contains(where: { self.misses[$0.track.storageKey, default: 0] < 3 }) else { return }
+                delay = 20 // a miss can be a network hiccup
+            }
+        }
+    }
+
+    private func switchTo(_ other: OtherPlayer, lyrics: Lyrics) {
+        guard others.contains(other) else { return }
+        shazamOverride = false
+        overrideBaseline = []
+        readyLyrics = (other.track.storageKey, lyrics)
+        nowPlaying.hold(other.pid)
+    }
+
     /// Set while showing a song identified by Shazam that no player reports.
     @Published private(set) var shazamOverride = false
-    private var overrideBaseline: String?
+    /// What the players reported when Shazam took over.
+    private var overrideBaseline: Set<String> = []
 
     /// Shazam found `title` at `position` seconds into the recording.
     func applyShazamMatch(title: String, artist: String, position: Double, artworkURL: URL?) {
@@ -118,7 +195,7 @@ final class AppModel: ObservableObject {
             return
         }
         // Nothing (or something else) reports this song: follow it with our own clock.
-        overrideBaseline = playback?.track.title
+        overrideBaseline = Set([playback?.track.title].compactMap { $0 } + others.map(\.track.title))
         shazamOverride = true
         clearWork?.cancel(); clearWork = nil
         let track = TrackInfo(title: title, artist: artist, album: "", duration: 0, bundle: nil)
@@ -142,9 +219,9 @@ final class AppModel: ObservableObject {
     private func apply(_ new: Playback?) {
         if shazamOverride {
             // Keep the Shazam song until a player reports a *different* song than before.
-            guard let new, new.track.title != overrideBaseline else { return }
+            guard let new, !overrideBaseline.contains(new.track.title) else { return }
             shazamOverride = false
-            overrideBaseline = nil
+            overrideBaseline = []
         }
         if let guardInfo = seekGuard, let incoming = new, let current = playback,
            incoming.track.title == current.track.title {
@@ -189,7 +266,7 @@ final class AppModel: ObservableObject {
             adjusted.sampledAt = Date()
         }
         let sameSong = previous.map { $0.title == new.track.title && $0.artist == new.track.artist } ?? false
-        if !sameSong, let old = playback, old.position() > 3, abs(new.elapsed - old.position()) < 1.5 {
+        if !sameSong, let old = playback, old.pid == new.pid, old.position() > 3, abs(new.elapsed - old.position()) < 1.5 {
             // A new song arriving with the previous song's position (players send the title first):
             // start from 0 until the real position comes in, instead of jumping deep into the lyrics.
             adjusted.elapsed = 0
@@ -251,6 +328,19 @@ final class AppModel: ObservableObject {
             lyricsKey = track.storageKey
             state = .found
             AudioSync.shared.trackChanged()
+            choosePlayer()
+            return
+        }
+        if let ready = readyLyrics, ready.key == track.storageKey {
+            readyLyrics = nil
+            lookupDebounce?.cancel()
+            lookupTask?.cancel()
+            lookedUpWithoutDuration = track.duration <= 0
+            lyrics = ready.lyrics
+            lyricsKey = track.storageKey
+            state = .found
+            AudioSync.shared.trackChanged()
+            choosePlayer()
             return
         }
         scheduleLookup()

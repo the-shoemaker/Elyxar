@@ -147,7 +147,9 @@ or imports your own.
 
 Elyxar picks the record that matches *your* version of the song (by length, album, and words like
 live, remix or acoustic). It also cleans up browser titles like "Artist - Song (Official Video)" and
-YouTube artist names like "Artist - Topic". If a lookup fails because the network hiccups, it
+YouTube artist names like "Artist - Topic". If something without
+lyrics starts in another app, your song stays: Elyxar only changes over once it has found lyrics for the
+new one. If a lookup fails because the network hiccups, it
 quietly tries again a few times while the song plays.
 
 Most online lyrics don't say who sings which line, so duet layout appears only when the source

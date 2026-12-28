@@ -85,6 +85,8 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
   never change them here. Change them in the `apple-release` skill's `assets/` and copy them. What Elyxar says in them, and
   when they may appear, is in `App/Screens.swift`. Nothing may pop up at login.
 - No emojis or signs like them in the app, use SF Symbols.
+- Several players: the bridge names everyone who is playing, `AppModel.choosePlayer` decides who is shown. A player with
+  lyrics is held (`hold <pid>`), another one takes over only once its lyrics are found.
 - Animations are calm, with ease-out curves. Nothing may jump, and no layout may spill out of the
   window at any size.
 

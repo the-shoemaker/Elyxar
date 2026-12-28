@@ -1,5 +1,13 @@
 import Foundation
 
+/// Another player that's playing while a different one is shown.
+struct OtherPlayer: Equatable {
+    let track: TrackInfo
+    let pid: Int
+    /// It would be shown if Elyxar didn't stay with the current one.
+    let preferred: Bool
+}
+
 struct Playback: Equatable {
     var track: TrackInfo
     var elapsed: Double
@@ -8,6 +16,8 @@ struct Playback: Equatable {
     var isPlaying: Bool
     var appName: String?
     var bundle: String?
+    /// The process that plays it.
+    var pid: Int?
 
     func position(at date: Date = Date()) -> Double {
         guard isPlaying else { return elapsed }
