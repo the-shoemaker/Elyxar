@@ -77,17 +77,30 @@ private struct PartPermissionRow: View {
     let permission: AppPermission
     @Environment(\.dynamicTypeSize) private var typeSize
 
+    private var end: some View { AppPermissionEnd(list: list, permission: permission, isShort: true) }
+    private var reason: some View { Text(permission.reason).font(.partSmall).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
+
     var body: some View {
-        // With very large text there is no room for a button beside the reason.
-        if typeSize.isAccessibilitySize { VStack(alignment: .leading, spacing: 10) { name; AppPermissionEnd(list: list, permission: permission) } }
-        else { PartRow { name; AppPermissionEnd(list: list, permission: permission) } }
-    }
-    private var name: some View {
+        #if os(macOS)
+        PartRow {
+            HStack(spacing: 12) {
+                PartSymbol { Image(systemName: permission.symbol) }
+                PartRowText { AppPermissionName(permission: permission); Text(permission.reason) }
+            }
+            .accessibilityElement(children: .combine)
+            end
+        }
+        #else
+        // On an iPhone, the reason gets the whole width. Beside a button it would be a narrow strip.
         HStack(spacing: 12) {
             PartSymbol { Image(systemName: permission.symbol) }
-            PartRowText { AppPermissionName(permission: permission); Text(permission.reason) }
+            VStack(alignment: .leading, spacing: 2) {
+                if typeSize.isAccessibilitySize { AppPermissionName(permission: permission); reason; end.padding(.top, 4) }
+                else { PartRow { AppPermissionName(permission: permission); end }; reason }
+            }
         }
-        .accessibilityElement(children: .combine)
+        .padding(.vertical, 4)
+        #endif
     }
 }
 

@@ -6,7 +6,9 @@ enum Releases {
     static let all: [PartApp.Release] = load()
 
     private struct Entry: Decodable {
-        let version, date: String
+        let version: String
+        /// "2026-12-28 17:59", Swiss time. Missing until the version is out.
+        let date: String?
         /// By language: "en", "de".
         let headline: [String: String]
     }

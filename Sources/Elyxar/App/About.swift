@@ -29,7 +29,7 @@ struct AboutPage: View {
             .init("Covers", "When a player has no cover or only a blurry one, Elyxar looks for a better one in Apple’s iTunes catalog, by title and artist. You can turn that off under Covers."),
             .init("Listen & Sync", "Elyxar listens to the song for a few seconds and compares the words with the lyrics. macOS recognizes the words on this Mac. Only for languages it can’t do here does it use Apple’s servers. The sound is never stored."),
             .init("Shazam", "Only when you ask for it: a fingerprint of the sound, not the sound itself, goes to Apple’s Shazam to recognize the song."),
-            .init("Updates", "Elyxar asks GitHub whether there’s a new version. You can turn that off on the About page."),
+            .init("Updates", "If you allow it, Elyxar asks GitHub once a day whether there’s a new version. You can turn that on and off on the About page."),
             .init("Notices", "Once a day at most, when you open Elyxar, it looks for notices about important updates and new features on nsbmedia.ch. The server receives your IP address and the name of the file, nothing else about you or your Mac. This stops too when you turn off Check Automatically."),
         ],
         policy: URL(string: "https://nsbmedia.ch/datenschutz/elyxar"),

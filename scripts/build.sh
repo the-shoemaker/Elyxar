@@ -94,6 +94,8 @@ cp "$CACHE/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dyl
 # What every version brought (About page) and the licence texts.
 [[ -f "$ROOT/release-notes/$VERSION.md" && -f "$ROOT/release-notes/de/$VERSION.md" ]] && grep -q "\"$VERSION\"" "$ROOT/release-notes/index.json" \
   || { echo "✗ Version $VERSION needs release-notes/$VERSION.md, release-notes/de/$VERSION.md and an entry in release-notes/index.json" >&2; exit 1; }
+grep "\"$VERSION\"" "$ROOT/release-notes/index.json" | grep -qE '"date": "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}"' \
+  || echo "! Version $VERSION has no date and time in release-notes/index.json yet. Add them before a release." >&2
 mkdir -p "$STAGE/Contents/Resources/ReleaseNotes"
 cp "$ROOT"/release-notes/*.md "$ROOT/release-notes/index.json" "$STAGE/Contents/Resources/ReleaseNotes/"
 ditto "$ROOT/release-notes/de" "$STAGE/Contents/Resources/ReleaseNotes/de"

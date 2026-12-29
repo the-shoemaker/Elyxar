@@ -36,11 +36,13 @@ final class Updater: NSObject, ObservableObject, SPUUpdaterDelegate {
         automaticallyChecks = controller.updater.automaticallyChecksForUpdates
         automaticallyInstalls = controller.updater.automaticallyDownloadsUpdates
         lastCheck = controller.updater.lastUpdateCheckDate
-        // Sparkle's own window has the same switches: follow them.
-        controller.updater.publisher(for: \.automaticallyChecksForUpdates).receive(on: RunLoop.main)
-            .sink { [weak self] on in if self?.automaticallyChecks != on { self?.automaticallyChecks = on } }.store(in: &watching)
-        controller.updater.publisher(for: \.automaticallyDownloadsUpdates).receive(on: RunLoop.main)
-            .sink { [weak self] on in if self?.automaticallyInstalls != on { self?.automaticallyInstalls = on } }.store(in: &watching)
+        // Sparkle's own window has the same switches: follow them. What is delivered here is late and can be older than an answer
+        // given in the meantime, so only the current value counts.
+        let updater = controller.updater
+        updater.publisher(for: \.automaticallyChecksForUpdates).receive(on: RunLoop.main)
+            .sink { [weak self] _ in let on = updater.automaticallyChecksForUpdates; if self?.automaticallyChecks != on { self?.automaticallyChecks = on } }.store(in: &watching)
+        updater.publisher(for: \.automaticallyDownloadsUpdates).receive(on: RunLoop.main)
+            .sink { [weak self] _ in let on = updater.automaticallyDownloadsUpdates; if self?.automaticallyInstalls != on { self?.automaticallyInstalls = on } }.store(in: &watching)
     }
 
     func start() { _ = controller }

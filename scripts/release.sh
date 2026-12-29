@@ -35,6 +35,8 @@ fail() { echo "✗ $*" >&2; exit 1; }
 [[ "$GITHUB_REPO" == OWNER/* ]] && fail "Set GITHUB_REPO in release.config"
 [[ -s Resources/SparklePublicKey.txt ]] || fail "Missing Resources/SparklePublicKey.txt (see RELEASING.md)"
 [[ -z "$(git status --porcelain 2>/dev/null)" ]] || [[ "$DRY_RUN" == "--dry-run" ]] || fail "Commit your changes first"
+grep "\"$VERSION\"" release-notes/index.json | grep -qE '"date": "[0-9]{4}-[0-9]{2}-[0-9]{2} [0-9]{2}:[0-9]{2}"' \
+  || [[ "$DRY_RUN" == "--dry-run" ]] || fail "Version $VERSION needs its day and time in release-notes/index.json"
 
 IDENTITY="${ELYXAR_SIGN_IDENTITY:-$(security find-identity -v -p codesigning | grep 'Developer ID Application' | head -1 | sed -E 's/.*"(.*)".*/\1/' || true)}"
 [[ "$IDENTITY" == Developer\ ID* ]] || fail "No Developer ID Application certificate found"

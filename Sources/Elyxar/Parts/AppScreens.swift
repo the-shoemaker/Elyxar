@@ -10,7 +10,9 @@ import UserNotifications
 //         line: "Lyrics for whatever is playing, in any app.",
 //         points: [.init("music.note.list", "Works with any player", "Spotify, Apple Music, a browser tab.")],
 //         permissions: [.accessibility(reason: "Lets Elyxar press play and pause for you.")],
-//         update: { updater.checkForUpdates() }))
+//         update: { updater.checkForUpdates() },
+//         automaticUpdates: ({ updater.automatic }, { updater.automatic = $0 })))    // Mac: the welcome asks about it
+// An app that is also on the iPhone sets that last one afterwards, inside #if os(macOS): about.automaticUpdates = (…). An iPhone has no updater of its own.
 //     screens.start(isNewUser: !usedBefore)   // once, when the app has finished launching
 //     screens.check()                         // when the user opens the app or its window
 //
@@ -74,6 +76,9 @@ struct AppScreensAbout {
     /// For an app whose own colour isn't the system's.
     var tint: Color = .accentColor
     #if os(macOS)
+    /// The switch "Check Automatically" of the app's own updater. The welcome asks about it, and for new users it stays off until they say yes.
+    /// Nil if this build can't update itself. Not a `Binding`: while a view is being updated, that one answers with the value it had when it was made.
+    var automaticUpdates: (isOn: @MainActor () -> Bool, set: @MainActor (Bool) -> Void)?
     /// `.floating` for an app whose own window can stay on top, or this one would open behind it.
     var level: NSWindow.Level = .normal
     #endif
@@ -190,7 +195,21 @@ final class AppScreens: ObservableObject {
         // Everything is new to them. News starts with whatever comes after today.
         defaults.set(Self.day(Date()), forKey: "screens.newsAfter")
         defaults.set(Date(), forKey: "screens.checked")
+        #if os(macOS)
+        // Looking for updates starts with their yes, also in an app where it is on by default.
+        about.automaticUpdates?.set(false)
+        #endif
         show(.welcome, closed: done)
+    }
+
+    /// What the welcome goes through. The question about updates comes before the permissions, because macOS may restart the app for one of those.
+    enum Step { case hello, updates, permissions }
+    var steps: [Step] {
+        var steps = [Step.hello]
+        #if os(macOS)
+        if about.automaticUpdates?.isOn() == false { steps.append(.updates) }
+        #endif
+        return steps + (about.permissions.isEmpty ? [] : [.permissions])
     }
 
     /// Asks for one permission at the moment it is needed, with the reason first.
@@ -213,6 +232,10 @@ final class AppScreens: ObservableObject {
             return
         }
         guard about.mayFetch() else { return }
+        #if os(macOS)
+        // Who said no to looking for updates isn't asked about on the server either.
+        guard about.automaticUpdates?.isOn() != false else { return }
+        #endif
         isChecking = true
         // Counts whether or not there is an answer: once a day at most, as the privacy policy says.
         defaults.set(Date(), forKey: "screens.checked")
@@ -318,20 +341,22 @@ final class AppScreens: ObservableObject {
 struct AppScreenWords {
     var welcome = "Welcome to %@", next = "Continue", start = "Get Started", done = "Done", later = "Not Now", close = "Close"
     var setup = "Set up %@", setupLine = "You can change all of this later in the settings."
-    var allow = "Allow…", settings = "Open Settings", allowed = "Allowed", optional = "Optional", restart = "Restart App", again = "Ask Again", turnOn = "Turn On…"
+    var allow = "Allow…", settings = "Open Settings", allowed = "Allowed", optional = "Optional", restart = "Restart App", again = "Ask Again", turnOn = "Turn On…", settingsShort = "Settings"
     var denied = "This is switched off. You can turn it on in the system settings."
     var notifications = "Notifications", accessibility = "Accessibility"
     var update = "Update", updateTitle = "A new version is here", updateText = "Version %@ of %@ is ready."
     var requiredTitle = "Please update %@", requiredText = "This version is out of date and may not work properly any more."
+    var keepTitle = "Keep %@ up to date?", keepText = "%@ can look for a new version and important notices once a day. You can change this later in the settings.", keep = "Check Automatically"
 
     static let german = AppScreenWords(
         welcome: "Willkommen bei %@", next: "Weiter", start: "Los geht’s", done: "Fertig", later: "Nicht jetzt", close: "Schliessen",
         setup: "%@ einrichten", setupLine: "Das alles kannst du später in den Einstellungen ändern.",
-        allow: "Erlauben …", settings: "Einstellungen öffnen", allowed: "Erlaubt", optional: "Freiwillig", restart: "App neu starten", again: "Nochmals fragen", turnOn: "Einschalten …",
+        allow: "Erlauben …", settings: "Einstellungen öffnen", allowed: "Erlaubt", optional: "Freiwillig", restart: "App neu starten", again: "Nochmals fragen", turnOn: "Einschalten …", settingsShort: "Einstellungen",
         denied: "Das ist ausgeschaltet. Du kannst es in den Systemeinstellungen einschalten.",
         notifications: "Mitteilungen", accessibility: "Bedienungshilfen",
         update: "Aktualisieren", updateTitle: "Es gibt eine neue Version", updateText: "Version %@ von %@ ist da.",
-        requiredTitle: "Bitte aktualisiere %@", requiredText: "Diese Version ist veraltet und funktioniert vielleicht nicht mehr richtig.")
+        requiredTitle: "Bitte aktualisiere %@", requiredText: "Diese Version ist veraltet und funktioniert vielleicht nicht mehr richtig.",
+        keepTitle: "%@ aktuell halten?", keepText: "%@ kann einmal am Tag nach einer neuen Version und wichtigen Hinweisen suchen. Du kannst das später in den Einstellungen ändern.", keep: "Automatisch suchen")
     /// The language the app itself runs in, so an English app never shows a German screen.
     static let language = String((Bundle.main.preferredLocalizations.first ?? "en").prefix(2))
     nonisolated(unsafe) static var current = language == "de" ? german : AppScreenWords()
@@ -346,6 +371,8 @@ final class AppPermissionList: ObservableObject {
     @Published var status: [String: AppPermissionStatus] = [:]
     @Published private var asked: Set<String> = []
     @Published var step = 0
+    /// Mac: the pages of the welcome. Kept from its start, so that an answer doesn't change the way.
+    var steps: [AppScreens.Step] = [.hello]
     /// What the app is started with when it restarts from here, so that it comes back to where it was.
     let arguments: [String]
     init(_ all: [AppPermission], arguments: [String] = []) { self.all = all; self.arguments = arguments }
@@ -388,22 +415,29 @@ final class AppPermissionList: ObservableObject {
 struct AppPermissionName: View {
     let permission: AppPermission
     var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Text(permission.title)
-            if permission.isOptional { Text(AppScreenWords.current.optional).font(.caption).fontWeight(.regular).foregroundStyle(.secondary) }
-        }
+        if permission.isOptional {
+            // Where both don't fit in one line, "Optional" goes below the name. Side by side, both would break inside their words.
+            ViewThatFits(in: .horizontal) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) { name; optional }
+                VStack(alignment: .leading, spacing: 0) { name; optional }
+            }
+        } else { name }
     }
+    private var name: some View { Text(permission.title) }
+    private var optional: some View { Text(AppScreenWords.current.optional).font(.caption).fontWeight(.regular).foregroundStyle(.secondary) }
 }
 
 /// How a permission stands: the green checkmark, or the one button that helps. The same in the welcome screen and in the settings.
 struct AppPermissionEnd: View {
     @ObservedObject var list: AppPermissionList
     let permission: AppPermission
+    /// iPhone: a shorter word on the button, so that the name keeps its room.
+    var isShort = false
     private var words: AppScreenWords { .current }
     var body: some View {
         switch list.status[permission.id] {
         case nil: Color.clear.frame(width: 1, height: 1)
-        case .allowed: PartStatus(words.allowed, .good)
+        case .allowed: PartStatus(words.allowed, .good).fixedSize()
         #if os(macOS)
         case .needsRestart: Button(words.restart) { list.restart() }
         #endif
@@ -428,7 +462,14 @@ struct AppPermissionEnd: View {
         #endif
     }
     private var again: some View { Button(words.again) { Task { await list.askAgain(permission) } } }
-    private var settings: some View { Button(words.settings) { list.openSettings(permission) } }
+    private var opens: String {
+        #if os(macOS)
+        words.settings
+        #else
+        isShort ? words.settingsShort : words.settings
+        #endif
+    }
+    private var settings: some View { Button(opens) { list.openSettings(permission) } }
 }
 
 struct AppScreenView: View {
@@ -447,7 +488,13 @@ struct AppScreenView: View {
     init(screens: AppScreens, screen: AppScreens.Screen) {
         self.screens = screens; self.screen = screen
         if case .permission(let p) = screen { _list = StateObject(wrappedValue: AppPermissionList([p])) }
-        else { _list = StateObject(wrappedValue: AppPermissionList(screens.about.permissions)) }
+        else {
+            _list = StateObject(wrappedValue: {
+                let list = AppPermissionList(screens.about.permissions)
+                if case .welcome = screen { list.steps = screens.steps }
+                return list
+            }())
+        }
     }
 
     var body: some View {
@@ -462,8 +509,17 @@ struct AppScreenView: View {
         case .welcome:
             if list.step == 0 {
                 AppScreenPage(title: String(format: words.welcome, about.name), text: about.line, points: about.points) { AppScreenIcon(icon: about.icon) }
-                    buttons: { main(about.permissions.isEmpty ? words.start : words.next) { next(after: 0) } }
-            } else { setup }
+                    buttons: { main(list.steps.count == 1 ? words.start : words.next) { next(after: 0) } }
+            } else {
+                #if os(macOS)
+                switch list.steps[list.step] {
+                case .updates: keepUpToDate
+                default: setup
+                }
+                #else
+                setup
+                #endif
+            }
         case .permission(let p): onePermission(p, last: true) { close() }
         case .update(let update, let required):
             AppScreenPage(title: required ? String(format: words.requiredTitle, about.name) : words.updateTitle,
@@ -492,7 +548,17 @@ struct AppScreenView: View {
     // MARK: Permissions
 
     #if os(macOS)
-    private func next(after step: Int) { if step == 0, !list.all.isEmpty { go(to: 1) } else { close() } }
+    private func next(after step: Int) { if step + 1 < list.steps.count { go(to: step + 1) } else { close() } }
+
+    /// A real question with two answers. Closing the window means no, as everywhere.
+    private var keepUpToDate: some View {
+        AppScreenPage(title: String(format: words.keepTitle, about.name), text: String(format: words.keepText, about.name), points: []) {
+            Image(systemName: "arrow.triangle.2.circlepath").font(.system(size: 64, weight: .medium)).foregroundStyle(.tint).frame(height: 110).accessibilityHidden(true)
+        } buttons: {
+            main(words.keep) { about.automaticUpdates?.set(true); next(after: list.step) }
+            second(words.later) { next(after: list.step) }
+        }
+    }
 
     /// Mac: all of them on one page, because each one leads to the system settings and back.
     private var setup: some View {
@@ -569,8 +635,8 @@ struct AppScreenView: View {
         Button(action: action) { Text(title).fontWeight(.semibold).foregroundStyle(titleColour).frame(maxWidth: .infinity).padding(.vertical, 4) }
             .buttonStyle(.borderedProminent).controlSize(.large).keyboardShortcut(.defaultAction)
     }
-    private func second(_ title: String) -> some View {
-        Button(action: close) { Text(title).frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect) }
+    private func second(_ title: String, action: (() -> Void)? = nil) -> some View {
+        Button(action: action ?? close) { Text(title).frame(maxWidth: .infinity).padding(.vertical, 4).contentShape(.rect) }
             .buttonStyle(.plain).foregroundStyle(.secondary).keyboardShortcut(.cancelAction)
     }
 }
@@ -624,8 +690,18 @@ private struct AppScreenPage<Top: View, Middle: View, Buttons: View>: View {
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 8) { buttons }.frame(maxWidth: 360).padding(.horizontal, 28).padding(.top, 12).padding(.bottom, 20)
                 .modifier(AppScreenMeasure())
-                .frame(maxWidth: .infinity).background(.background)
+                .frame(maxWidth: .infinity)
+                // Long text runs out softly on its way behind the buttons. With nothing underneath, it can't be seen.
+                .background {
+                    Rectangle().fill(.background)
+                        .mask { VStack(spacing: 0) { PartFade.edge(.top).frame(height: 76); Color.black } }
+                        .padding(.top, -48).ignoresSafeArea(edges: .bottom).allowsHitTesting(false).accessibilityHidden(true)
+                }
         }
+        #if os(iOS)
+        // An iPad's sheet is see-through. Without a ground of its own, the page would have another colour than the part around the buttons.
+        .background(Color(uiColor: .systemBackground), ignoresSafeAreaEdges: .all)
+        #endif
     }
 
     private func point(_ p: AppScreenPoint) -> some View {

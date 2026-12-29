@@ -24,7 +24,8 @@ SwiftPM's nested sandbox. `ELYXAR_SWIFT_BUILD_SYSTEM=native` selects the legacy 
 build system on Xcode versions that provide it. These settings are only needed when the
 environment prevents the default build system from running.
 
-Release notes: `release-notes/<version>.md`, its German version in `release-notes/de/` and an entry in `release-notes/index.json`. They're used for
+Release notes: `release-notes/<version>.md`, its German version in `release-notes/de/` and an entry in `release-notes/index.json`,
+with `"date": "YYYY-MM-DD HH:MM"` in Swiss time added right before the release. They're used for
 GitHub, the update window and the About page, so the build stops without them.
 The update feed embeds these notes, so it does not depend on a separate notes download.
 

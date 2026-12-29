@@ -46,10 +46,8 @@ struct SettingsRoot: View {
 private struct GeneralPage: View {
     var body: some View {
         PartPage("General") {
-            PartCard {
-                PartLogin()
-                LabeledContent("Show Welcome Again") { Button("Show") { Screens.shared.show(.welcome) } }.partSpot("welcome")
-            }
+            PartCard { PartLogin() }
+            PartWelcomeAgain { Screens.shared.show(.welcome) }
         }
     }
 }

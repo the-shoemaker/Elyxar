@@ -42,8 +42,9 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
 - Bump the version in the same commit as the change, unless an unreleased bump is already waiting
   (one bump per release, not per commit).
 - Add `release-notes/<version>.md` (groups `### New`, `### Better`, `### Fixed`, a few short points for
-  users), the same in German as `release-notes/de/<version>.md` (group names stay English), and an entry with date and
-  headline in both languages at the top of `release-notes/index.json`. They're shown on the
+  users), the same in German as `release-notes/de/<version>.md` (group names stay English), and an entry with a
+  headline in both languages at the top of `release-notes/index.json`. Its `"date": "2026-12-28 17:59"` (Swiss time,
+  `TZ=Europe/Zurich date '+%Y-%m-%d %H:%M'`) is added in the last commit before the release. They're shown on the
   About page, in the update window and on GitHub. The build stops if they're missing.
 - The build number (`CFBundleVersion`) is the git commit count, set automatically by the build.
   Don't edit it. Sparkle compares build numbers, so every build sorts after the releases before it. The build stops

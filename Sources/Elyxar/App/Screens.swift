@@ -23,7 +23,14 @@ enum Screens {
         },
         // One switch for both: without automatic update checks nothing is looked up either.
         mayFetch: { Updater.shared.automaticallyChecks },
+        automaticUpdates: automaticUpdates,
         level: .floating)) // the lyrics window may be kept on top, and these must not open behind it
+
+    /// The welcome asks new people about it. Nil without a feed, then there is no question.
+    private static var automaticUpdates: (isOn: @MainActor () -> Bool, set: @MainActor (Bool) -> Void)? {
+        guard Updater.shared.isAvailable else { return nil }
+        return (isOn: { Updater.shared.automaticallyChecks }, set: { Updater.shared.automaticallyChecks = $0 })
+    }
 
     private static let listenKey = "listenOnceAllowed"
 
