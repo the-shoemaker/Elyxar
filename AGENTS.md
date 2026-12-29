@@ -28,6 +28,8 @@ scripts/build.sh --run    # ... and launches it
   it done.
 - The user's Mac always has the newest build in `~/Applications/Elyxar.app`. A finished change ends with `scripts/build.sh`
   there, a release with the published, notarized app. If Elyxar was running, start it again afterwards.
+  In longer work, also install in between, whenever there is something worth trying and it builds and runs. Say what to try.
+  If the iPhone app comes back from the archive, the same goes for the user's iPhone.
 
 ## Versions: bump them with every shipped change
 
