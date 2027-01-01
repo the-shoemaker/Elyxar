@@ -8,6 +8,7 @@ macOS lyrics app (SwiftUI + AppKit, Swift Package, no Xcode project). Read this 
 ```sh
 scripts/build.sh          # builds and installs ~/Applications/Elyxar.app
 scripts/build.sh --run    # ... and launches it
+scripts/build.sh --quick  # while working: a test copy in seconds, ~/Library/Caches/Elyxar-build/quick/Elyxar Demo.app
 ```
 
 - Requires full Xcode (the Command Line Tools lack SwiftUI's macro plugin). The script picks Xcode itself.

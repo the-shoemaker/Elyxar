@@ -4,6 +4,7 @@
 #
 #   scripts/build.sh            release build -> ~/Applications/Elyxar.app
 #   scripts/build.sh --run      build and launch
+#   scripts/build.sh --quick    a test copy in seconds, not optimised, nothing installed. Not for measuring speed or for a release.
 #   scripts/build.sh --clean    remove the build cache
 set -euo pipefail
 
@@ -29,10 +30,16 @@ if [[ -z "${DEVELOPER_DIR:-}" ]]; then
   [[ -n "$XCODE" ]] && export DEVELOPER_DIR="$XCODE/Contents/Developer"
 fi
 
-# Keep the cache bounded: start fresh if it ever grows past 1 GB.
-if [[ -d "$CACHE" ]] && (( $(du -sk "$CACHE" | cut -f1) > 1048576 )); then rm -rf "$CACHE"; fi
+# Keep the cache bounded: start fresh if it ever grows past 3 GB.
+if [[ -d "$CACHE" ]] && (( $(du -sk "$CACHE" | cut -f1) > 3145728 )); then rm -rf "$CACHE"; fi
 
 mkdir -p "$CACHE" "$APP_DIR"
+CONFIG=release; SPM="$CACHE/spm"; WORK="$CACHE"; QUICK=
+if [[ "${1:-}" == "--quick" ]]; then
+  # An app of its own beside the installed one, with its own settings and without updates. Saved lyrics are shared.
+  QUICK=1; CONFIG=debug; SPM="$CACHE/spm-debug"; WORK="$CACHE/quick"; APP="$WORK/Elyxar Demo.app"
+  mkdir -p "$WORK"
+fi
 cd "$ROOT"
 
 source "$ROOT/release.config"
@@ -43,7 +50,7 @@ BUILD_NUMBER="${ELYXAR_BUILD:-$(git -C "$ROOT" rev-list --count HEAD 2>/dev/null
 # Without the whole history (a downloaded zip, a shallow clone) that number is far too low, and Sparkle would offer an
 # older version as an update. Compared with the newest release; without a connection the build just goes on.
 FEED="https://github.com/$GITHUB_REPO/releases/latest/download/appcast.xml"
-if [[ "$GITHUB_REPO" != OWNER/* ]] && NEWEST="$(curl -fsL --max-time 10 "$FEED" 2>/dev/null)"; then
+if [[ -z "$QUICK" && "$GITHUB_REPO" != OWNER/* ]] && NEWEST="$(curl -fsL --max-time 10 "$FEED" 2>/dev/null)"; then
   read -r OUT_BUILD OUT_VERSION <<< "$(print -r -- "$NEWEST" | python3 -c '
 import re, sys
 text = sys.stdin.read()
@@ -58,30 +65,30 @@ print(*max(found, key=lambda one: int(one[0]), default=("0", "0")))')"
 fi
 
 echo "› Compiling app"
-LOG="$CACHE/build.log"
+LOG="$WORK/build.log"
 SWIFT_OPTIONS=(--cache-path "$CACHE/swiftpm-cache" --config-path "$CACHE/swiftpm-config" --security-path "$CACHE/swiftpm-security")
 [[ -n "${ELYXAR_SWIFT_BUILD_SYSTEM:-}" ]] && SWIFT_OPTIONS+=(--build-system "$ELYXAR_SWIFT_BUILD_SYSTEM")
 # An outer sandbox (for example Codex) can prohibit SwiftPM's nested sandbox.
 [[ "${ELYXAR_DISABLE_SWIFTPM_SANDBOX:-0}" == 1 ]] && SWIFT_OPTIONS+=(--disable-sandbox)
-if ! swift build -c release --scratch-path "$CACHE/spm" "${SWIFT_OPTIONS[@]}" > "$LOG" 2>&1; then
+if ! swift build -c $CONFIG --scratch-path "$SPM" "${SWIFT_OPTIONS[@]}" > "$LOG" 2>&1; then
   grep -E "error:" "$LOG" | sed 's/\x1b\[[0-9;]*m//g' | sort -u | head -30
   echo "✗ Build failed (full log: $LOG)"
   exit 1
 fi
-BIN="$CACHE/spm/release/Elyxar"
+BIN="$SPM/$CONFIG/Elyxar"
 [[ -x "$BIN" ]] || { echo "Build failed"; exit 1; }
 
 echo "› Compiling Now Playing bridge"
 swiftc -O -emit-library -module-name ElyxarBridge \
   -target arm64-apple-macosx14.2 \
-  "$ROOT/Bridge/NowPlayingBridge.swift" -o "$CACHE/libElyxarBridge.dylib"
+  "$ROOT/Bridge/NowPlayingBridge.swift" -o "$WORK/libElyxarBridge.dylib"
 
 echo "› Assembling bundle"
-STAGE="$CACHE/stage/Elyxar.app"
-rm -rf "$CACHE/stage"
+STAGE="$WORK/stage/Elyxar.app"
+rm -rf "$WORK/stage"
 mkdir -p "$STAGE/Contents/MacOS" "$STAGE/Contents/Resources"
 cp "$BIN" "$STAGE/Contents/MacOS/Elyxar"
-strip -x "$STAGE/Contents/MacOS/Elyxar" 2>/dev/null || true
+[[ -n "$QUICK" ]] || strip -x "$STAGE/Contents/MacOS/Elyxar" 2>/dev/null || true
 # SwiftPM records the deployment target as the SDK version. macOS then treats Elyxar as an old
 # app and draws it with the previous design (no Liquid Glass). Record the real SDK instead.
 SDK_VERSION="$(xcrun --sdk macosx --show-sdk-version 2>/dev/null || true)"
@@ -90,7 +97,7 @@ if [[ -n "$SDK_VERSION" ]]; then
 fi
 cp "$ROOT/Resources/Info.plist" "$STAGE/Contents/Info.plist"
 cp "$ROOT/Bridge/bridge.pl" "$STAGE/Contents/Resources/bridge.pl"
-cp "$CACHE/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
+cp "$WORK/libElyxarBridge.dylib" "$STAGE/Contents/Resources/libElyxarBridge.dylib"
 # What every version brought (About page) and the licence texts.
 [[ -f "$ROOT/release-notes/$VERSION.md" && -f "$ROOT/release-notes/de/$VERSION.md" ]] && grep -q "\"$VERSION\"" "$ROOT/release-notes/index.json" \
   || { echo "✗ Version $VERSION needs release-notes/$VERSION.md, release-notes/de/$VERSION.md and an entry in release-notes/index.json" >&2; exit 1; }
@@ -106,7 +113,7 @@ if [[ -f "$ROOT/Resources/AppIcon.icns" ]]; then cp "$ROOT/Resources/AppIcon.icn
 
 # Sparkle (updates). Elyxar isn't sandboxed, so Sparkle's XPC services aren't needed.
 mkdir -p "$STAGE/Contents/Frameworks"
-ditto "$CACHE/spm/release/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
+ditto "$SPM/$CONFIG/Sparkle.framework" "$STAGE/Contents/Frameworks/Sparkle.framework"
 rm -rf "$STAGE/Contents/Frameworks/Sparkle.framework/Versions/B/XPCServices" "$STAGE/Contents/Frameworks/Sparkle.framework/XPCServices"
 "$ROOT/scripts/sparkle-words" "$STAGE/Contents/Frameworks/Sparkle.framework"
 
@@ -115,7 +122,9 @@ PLIST="$STAGE/Contents/Info.plist"
 PB=/usr/libexec/PlistBuddy
 [[ -n "${ELYXAR_VERSION:-}" ]] && $PB -c "Set :CFBundleShortVersionString $ELYXAR_VERSION" "$PLIST"
 $PB -c "Set :CFBundleVersion $BUILD_NUMBER" "$PLIST"
-if [[ "$GITHUB_REPO" != OWNER/* ]]; then
+if [[ -n "$QUICK" ]]; then
+  $PB -c "Set :CFBundleIdentifier $($PB -c "Print :CFBundleIdentifier" "$PLIST").demo" "$PLIST"
+elif [[ "$GITHUB_REPO" != OWNER/* ]]; then
   $PB -c "Add :SUFeedURL string $FEED" "$PLIST"
 fi
 if [[ -s "$ROOT/Resources/SparklePublicKey.txt" ]]; then
@@ -144,6 +153,12 @@ SPARKLE="$STAGE/Contents/Frameworks/Sparkle.framework"
 if [[ -n "${ELYXAR_NO_INSTALL:-}" ]]; then
   # Release builds: leave the signed bundle in the stage folder for scripts/release.sh.
   echo "✓ $STAGE"
+  exit 0
+fi
+
+if [[ -n "$QUICK" ]]; then
+  rm -rf "$APP"; mv "$STAGE" "$APP"; rm -rf "$WORK/stage"
+  echo "✓ $APP"
   exit 0
 fi
 
