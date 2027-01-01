@@ -8,7 +8,9 @@ final class WindowState: ObservableObject {
     @Published var mouseInside = false
     /// Mouse over the top-right corner area (where the pin / options / timing controls live).
     @Published var mouseInTopRight = false
-    @Published var isLiveResizing = false
+    /// The window changes its size, by hand or by itself. Animations that start meanwhile must not carry places along,
+    /// or what they move trails behind the window.
+    @Published var isResizing = false
     @Published var isFullScreen = false
     @Published var isVisible = true
     @Published var isKey = true
@@ -17,6 +19,12 @@ final class WindowState: ObservableObject {
 final class LyricsWindow: NSWindow {
     override var canBecomeKey: Bool { true }
     override var canBecomeMain: Bool { true }
+    /// Before anything else gets a press of the mouse.
+    var pressed: (() -> Void)?
+    override func sendEvent(_ event: NSEvent) {
+        if event.type == .leftMouseDown { pressed?() }
+        super.sendEvent(event)
+    }
 }
 
 /// Root view that never lets a click start a window drag on interactive areas,
@@ -64,6 +72,7 @@ final class WindowController: NSObject, NSWindowDelegate {
         window.isRestorable = false // our own per-mode frames are the source of truth
         window.animationBehavior = .documentWindow
         window.delegate = self
+        window.pressed = { [weak self] in self?.holdSnap() }
         // Each mode has its own saved frame (size + position); see "Frames per mode".
         window.contentMinSize = Self.normalMinSize
         if settings.widgetMode {
@@ -101,8 +110,8 @@ final class WindowController: NSObject, NSWindowDelegate {
     // MARK: Settings binding
 
     private func bindSettings() {
-        settings.$widgetMode.dropFirst().sink { [weak self] on in
-            DispatchQueue.main.async { on ? self?.enterWidgetMode(animated: true) : self?.exitWidgetMode() }
+        settings.$widgetMode.dropFirst().sink { [weak self] _ in
+            DispatchQueue.main.async { self?.changeMode() }
         }.store(in: &cancellables)
         // Per-mode behaviour: re-apply only what actually changed (any setting or a mode switch).
         settings.objectWillChange.sink { [weak self] _ in DispatchQueue.main.async { self?.applyModeBehaviour() } }.store(in: &cancellables)
@@ -160,7 +169,8 @@ final class WindowController: NSObject, NSWindowDelegate {
         var behavior: NSWindow.CollectionBehavior = [.fullScreenPrimary, .managed]
         if floating { behavior.insert(.fullScreenAuxiliary) }
         if settings.widgetMode { behavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .managed] }
-        window.collectionBehavior = behavior
+        // In full screen it would keep macOS from ever leaving it. `windowDidExitFullScreen` makes up for it.
+        if !state.isFullScreen { window.collectionBehavior = behavior }
     }
 
     /// No system shadow: it also draws the light outline around the window edge.
@@ -273,17 +283,20 @@ final class WindowController: NSObject, NSWindowDelegate {
 
     private static func frameKey(widget: Bool) -> String { widget ? "frame.widget" : "frame.window" }
 
-    private func saveFrame(widget: Bool? = nil) {
-        guard !isApplyingFrame, !window.styleMask.contains(.fullScreen) else { return }
-        let mode = widget ?? settings.widgetMode
-        UserDefaults.standard.set(NSStringFromRect(window.frame), forKey: Self.frameKey(widget: mode))
+    /// What the window's frame is right now. `settings.widgetMode` is already ahead of it while the change is still to come.
+    private var frameIsWidget = Settings.shared.widgetMode
+
+    private func saveFrame() {
+        // On its way into a corner, the corner counts.
+        let corner = isSnapping ? snapTarget : nil
+        guard corner != nil || !isApplyingFrame, !state.isFullScreen, !window.styleMask.contains(.fullScreen) else { return }
+        UserDefaults.standard.set(NSStringFromRect(corner ?? window.frame), forKey: Self.frameKey(widget: frameIsWidget))
     }
 
     private var pendingFrameSave: DispatchWorkItem?
     private func scheduleFrameSave() {
         pendingFrameSave?.cancel()
-        let mode = settings.widgetMode
-        let work = DispatchWorkItem { [weak self] in self?.saveFrame(widget: mode) }
+        let work = DispatchWorkItem { [weak self] in self?.saveFrame() }
         pendingFrameSave = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.3, execute: work)
     }
@@ -332,31 +345,65 @@ final class WindowController: NSObject, NSWindowDelegate {
         return NSRect(x: visible.minX + Self.widgetMargin, y: visible.maxY - size.height - Self.widgetMargin, width: size.width, height: size.height)
     }
 
-    private func enterWidgetMode(animated: Bool) {
-        if window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
-        saveFrame(widget: false) // remember the window exactly as it was
+    private func changeMode() {
+        saveFrame() // remember it exactly as it was
+        stopSnap()
+        // Out of full screen first. macOS moves the window itself on the way, and stays there if anything changes meanwhile.
+        if state.isFullScreen {
+            modeWaits = true
+            if settings.widgetMode, window.styleMask.contains(.fullScreen) { window.toggleFullScreen(nil) }
+            return
+        }
         applyTitlebar()
-        window.minSize = Self.widgetMinSize
-        window.contentMinSize = Self.widgetMinSize
+        window.minSize = currentMinSize
+        window.contentMinSize = currentMinSize
         applyLevel()
         applyShadow()
-        isApplyingFrame = true
-        window.setFrame(restoredFrame(widget: true), display: true, animate: animated)
-        isApplyingFrame = false
+        frameIsWidget = settings.widgetMode
+        let frame = restoredFrame(widget: frameIsWidget)
+        glide(to: frame, duration: window.animationResizeTime(frame))
         updateTrafficLights(animated: true)
     }
 
-    private func exitWidgetMode() {
-        saveFrame(widget: true)
-        applyTitlebar()
-        window.minSize = Self.normalMinSize
-        window.contentMinSize = Self.normalMinSize
-        applyLevel()
-        applyShadow()
+    /// Window or widget was chosen in full screen, and comes once that is over.
+    private var modeWaits = false
+
+    private var glideTimer: Timer?
+    /// Moves the window without holding anything up: clicks work on the way, and the next call turns it round where it is.
+    /// (`setFrame(_:display:animate:)` stops the whole app until the window is there.)
+    private func glide(to target: NSRect, duration: TimeInterval, curve: UnitCurve? = nil) {
+        // Turned round halfway, it doesn't start from rest.
+        let curve = curve ?? (isApplyingFrame ? .easeOut : .easeInOut)
+        let from = window.frame, start = CACurrentMediaTime()
+        glideTimer?.invalidate()
         isApplyingFrame = true
-        window.setFrame(restoredFrame(widget: false), display: true, animate: true)
+        if target.size != from.size, !state.isResizing { state.isResizing = true }
+        let timer = Timer(timeInterval: 1.0 / 120, repeats: true) { [weak self] timer in
+            MainActor.assumeIsolated {
+                guard let self else { timer.invalidate(); return }
+                let time = duration > 0 ? (CACurrentMediaTime() - start) / duration : 1
+                guard time < 1 else {
+                    self.window.setFrame(target, display: true)
+                    self.stopGlide()
+                    self.saveFrame()
+                    return
+                }
+                let way = curve.value(at: time)
+                func between(_ a: CGFloat, _ b: CGFloat) -> CGFloat { a + (b - a) * way }
+                self.window.setFrame(NSRect(x: between(from.minX, target.minX), y: between(from.minY, target.minY),
+                                            width: between(from.width, target.width), height: between(from.height, target.height)), display: true)
+            }
+        }
+        glideTimer = timer
+        RunLoop.main.add(timer, forMode: .common) // also while a menu is open
+    }
+
+    private func stopGlide() {
+        glideTimer?.invalidate()
+        glideTimer = nil
         isApplyingFrame = false
-        updateTrafficLights(animated: true)
+        isSnapping = false
+        if state.isResizing { state.isResizing = false }
     }
 
     /// Called on quit (and safe to call any time).
@@ -422,6 +469,10 @@ final class WindowController: NSObject, NSWindowDelegate {
         // While the mouse is down this is a user drag: show/hide the guide as it nears a corner.
         guard NSEvent.pressedMouseButtons & 1 != 0 else { return }
         setGuide(cornerTarget(for: window.frame))
+        snapOnRelease()
+    }
+
+    private func snapOnRelease() {
         guard snapPoll == nil else { return }
         snapPoll = Timer.scheduledTimer(withTimeInterval: 0.05, repeats: true) { [weak self] timer in
             MainActor.assumeIsolated {
@@ -432,14 +483,30 @@ final class WindowController: NSObject, NSWindowDelegate {
                 self.setGuide(nil)
                 guard let target, target != self.window.frame else { return }
                 // Settle into the slot.
-                self.isApplyingFrame = true
-                NSAnimationContext.runAnimationGroup({ context in
-                    context.duration = 0.28
-                    context.timingFunction = CAMediaTimingFunction(controlPoints: 0.2, 0.9, 0.25, 1.05)
-                    self.window.animator().setFrame(target, display: true)
-                }, completionHandler: { MainActor.assumeIsolated { self.isApplyingFrame = false; self.saveFrame() } })
+                self.beginSnap(to: target)
             }
         }
+    }
+
+    private var isSnapping = false
+    private func beginSnap(to target: NSRect) {
+        isSnapping = true
+        snapTarget = target
+        glide(to: target, duration: 0.28, curve: .bezier(startControlPoint: UnitPoint(x: 0.2, y: 0.9), endControlPoint: UnitPoint(x: 0.25, y: 1.05)))
+    }
+
+    /// Taken hold of while it settles into its corner: it stays in the hand. A click alone lets it go on afterwards.
+    private func holdSnap() {
+        guard isSnapping else { return }
+        stopGlide()
+        snapOnRelease()
+    }
+
+    private func stopSnap() {
+        isSnapping = false
+        snapPoll?.invalidate()
+        snapPoll = nil
+        if snapTarget != nil { setGuide(nil) }
     }
 
     // MARK: NSWindowDelegate
@@ -458,13 +525,17 @@ final class WindowController: NSObject, NSWindowDelegate {
         NSSize(width: max(frameSize.width, currentMinSize.width), height: max(frameSize.height, currentMinSize.height))
     }
 
-    func windowWillStartLiveResize(_ notification: Notification) { state.isLiveResizing = true }
+    func windowWillStartLiveResize(_ notification: Notification) {
+        stopGlide() // the hand on the edge wins
+        state.isResizing = true
+    }
     func windowDidEndLiveResize(_ notification: Notification) {
-        state.isLiveResizing = false
+        state.isResizing = false
         saveFrame()
     }
 
     func windowWillEnterFullScreen(_ notification: Notification) {
+        saveFrame()
         state.isFullScreen = true
         if settings.widgetMode { settings.widgetMode = false }
         updateTrafficLights(animated: false)
@@ -472,6 +543,12 @@ final class WindowController: NSObject, NSWindowDelegate {
     func windowDidExitFullScreen(_ notification: Notification) {
         state.isFullScreen = false
         updateTrafficLights(animated: false)
+        applyLevel()
+        if modeWaits { modeWaits = false; changeMode() }
+    }
+    func windowDidEnterFullScreen(_ notification: Notification) {
+        // Widget chosen while still on the way in, where macOS doesn't turn round.
+        if settings.widgetMode { DispatchQueue.main.async { self.window.toggleFullScreen(nil) } }
     }
 
     func windowDidChangeOcclusionState(_ notification: Notification) {

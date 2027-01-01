@@ -100,6 +100,12 @@ The version lives in `Resources/Info.plist` (`CFBundleShortVersionString`), sema
   lyrics is held (`hold <pid>`), another one takes over only once its lyrics are found.
 - Animations are calm, with ease-out curves. Nothing may jump, and no layout may spill out of the
   window at any size.
+- **Nothing waits for an animation.** What was pressed happens at once, and everything else works while something still moves or
+  closes. No `sleep` or `asyncAfter` until something is gone, no lock while it moves, and only tidying up in a `completion`, which
+  first checks whether something new has started. Opened again or turned round halfway, it goes on from where it is. Windows move
+  with `glide` in `WindowController`, never with `setFrame(_:display:animate:)`, which stops the whole app. While
+  `windowState.isResizing`, no animation may carry places along (`resizing ? nil : ...`), or they trail behind the window. What comes and
+  goes has its animation on its own transition. The full rule is in the README of AppParts.
 
 ## Layout
 

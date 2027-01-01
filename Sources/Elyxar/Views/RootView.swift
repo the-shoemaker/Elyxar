@@ -36,6 +36,8 @@ struct RootView: View {
             let lyricsSize = CGSize(width: chrome == .side ? geo.size.width - panelWidth : geo.size.width, height: geo.size.height)
             let layout = layoutFor(lyricsSize, chrome: chrome)
             let radius: CGFloat = windowState.isFullScreen ? 0 : 16
+            // While the window changes its size, only what comes and goes is animated (by its own transition), never places.
+            let resizing = windowState.isResizing
             ZStack(alignment: .topLeading) {
                 // Background: blur (optional) + black at the chosen opacity. Only this fades.
                 // Two independent layers: blur of what's behind (radius from the Blur slider),
@@ -52,7 +54,7 @@ struct RootView: View {
                     if chrome == .side {
                         SidePlayerView(width: panelWidth, height: geo.size.height)
                             .frame(width: panelWidth)
-                            .transition(.opacity)
+                            .transition(.opacity.animation(.easeInOut(duration: 0.3)))
                     }
                     ZStack {
                         lyricsContent(layout: layout)
@@ -65,7 +67,7 @@ struct RootView: View {
                                 .shadow(color: .black.opacity(0.35), radius: 10, y: 3)
                                 .padding(.bottom, chrome == .bottom && windowState.mouseInside ? 92 : 18)
                             }
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(.move(edge: .bottom).combined(with: .opacity).animation(.easeInOut(duration: 0.25)))
                         }
                     }
                     .frame(width: lyricsSize.width, height: geo.size.height)
@@ -81,11 +83,11 @@ struct RootView: View {
                     Spacer(minLength: 0)
                     if model.state == .notFound && !model.notFoundDismissed && model.playback != nil && !(tight && playerCard) {
                         NotFoundCard(compact: compact || tight || geo.size.width < 420)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(.move(edge: .bottom).combined(with: .opacity).animation(.spring(response: 0.45, dampingFraction: 0.88)))
                     }
                     if playerCard {
                         FloatingPlayerView(width: geo.size.width)
-                            .transition(.move(edge: .bottom).combined(with: .opacity))
+                            .transition(.move(edge: .bottom).combined(with: .opacity).animation(.spring(response: 0.38, dampingFraction: 0.86)))
                     }
                 }
                 .padding(.horizontal, 10)
@@ -98,7 +100,7 @@ struct RootView: View {
                     && !(model.state == .notFound && !model.notFoundDismissed) {
                     HairlineProgress().padding(.horizontal, 22).padding(.bottom, 8)
                         .frame(width: geo.size.width, height: geo.size.height, alignment: .bottom)
-                        .transition(.opacity)
+                        .transition(.opacity.animation(.spring(response: 0.38, dampingFraction: 0.86)))
                         .allowsHitTesting(false)
                 }
 
@@ -126,12 +128,12 @@ struct RootView: View {
             // Without this, content below is pushed down by the title bar height and cut off.
             .frame(width: geo.size.width, height: geo.size.height, alignment: .topLeading)
             .ignoresSafeArea()
-            .animation(windowState.isLiveResizing ? nil : .easeInOut(duration: 0.3), value: chrome)
-            .animation(windowState.isLiveResizing ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: windowState.mouseInside)
-            .animation(.spring(response: 0.45, dampingFraction: 0.88), value: model.state)
-            .animation(.spring(response: 0.45, dampingFraction: 0.88), value: model.notFoundDismissed)
-            .animation(.easeInOut(duration: 0.25), value: model.following)
-            .animation(.spring(response: 0.4, dampingFraction: 0.85), value: settings.clickThrough)
+            .animation(resizing ? nil : .easeInOut(duration: 0.3), value: chrome)
+            .animation(resizing ? nil : .spring(response: 0.38, dampingFraction: 0.86), value: windowState.mouseInside)
+            .animation(resizing ? nil : .spring(response: 0.45, dampingFraction: 0.88), value: model.state)
+            .animation(resizing ? nil : .spring(response: 0.45, dampingFraction: 0.88), value: model.notFoundDismissed)
+            .animation(resizing ? nil : .easeInOut(duration: 0.25), value: model.following)
+            .animation(resizing ? nil : .spring(response: 0.4, dampingFraction: 0.85), value: settings.clickThrough)
         }
         .ignoresSafeArea()
         .preferredColorScheme(.dark)
@@ -186,9 +188,10 @@ struct RootView: View {
             stateContent(layout: layout)
                 .id(contentKey)
                 .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: 36)),
-                                        removal: .opacity.combined(with: .offset(y: -36))))
+                                        removal: .opacity.combined(with: .offset(y: -36)))
+                    .animation(.easeInOut(duration: 0.5)))
         }
-        .animation(.easeInOut(duration: 0.5), value: contentKey)
+        .animation(windowState.isResizing ? nil : .easeInOut(duration: 0.5), value: contentKey)
         .onChange(of: model.state) { _, state in
             // Only show the loading dots if a lookup takes a while.
             showSpinner = false
@@ -286,6 +289,7 @@ struct TopButtons: View {
         // Anything appearing on the left (ring, timing) slides the buttons over smoothly.
         .animation(.spring(response: 0.38, dampingFraction: 0.86), value: layoutKey)
         .animation(.easeInOut(duration: 0.2), value: windowState.mouseInside)
+        .geometryGroup() // stays in its corner while the window changes its size
     }
 }
 
@@ -414,14 +418,15 @@ private struct ProgressBar: View {
 
     var body: some View {
         let duration = max(model.playback?.track.duration ?? 0, 0)
-        let position = scrubbing ?? model.playback?.position(at: date) ?? 0
+        // `date` comes twice a second. Right after a seek it's still from before, which would show a place before the chosen one.
+        let position = scrubbing ?? model.playback.map { $0.position(at: max(date, $0.sampledAt)) } ?? 0
         VStack(spacing: 3) {
             ElyxarSlider(value: Binding(get: { duration > 0 ? position / duration : 0 },
                                         set: { scrubbing = $0 * duration }),
                          trackHeight: 4) { editing in
                 if !editing, let target = scrubbing {
-                    model.seek(to: target)
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { scrubbing = nil }
+                    model.seek(to: target) // counts at once, whatever the player still reports
+                    scrubbing = nil
                 }
             }
             .disabled(duration <= 0)
@@ -531,6 +536,7 @@ struct FloatingPlayerView: View {
 /// Thin progress line shown while the player card is hidden.
 struct HairlineProgress: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var windowState: WindowState
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
             GeometryReader { geo in
@@ -542,8 +548,9 @@ struct HairlineProgress: View {
                         .fill(LinearGradient(colors: [.white.opacity(0.28), .white.opacity(0.5)], startPoint: .leading, endPoint: .trailing))
                         .frame(width: max(4, geo.size.width * fraction))
                         .shadow(color: .white.opacity(0.15), radius: 3)
-                        .animation(.linear(duration: 1), value: fraction)
+                        .animation(windowState.isResizing ? nil : .linear(duration: 1), value: fraction)
                 }
+                .geometryGroup()
             }
             .frame(height: 4)
         }

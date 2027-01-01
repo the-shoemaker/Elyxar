@@ -84,6 +84,7 @@ struct SyncedLyricsView: View {
                         Color.clear.frame(height: geo.size.height * 0.5)
                         ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                             rowView(row, index: index, active: active)
+                                .geometryGroup() // a line's own animations never carry its place along, only scrolling moves it
                                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .named("lyricsViewport")) } action: { frame in
                                     positions.frames[index] = frame
                                     if index == model.activeRow { maybePickUp(frame: frame, size: geo.size) }
@@ -130,14 +131,18 @@ struct SyncedLyricsView: View {
                     // Right after the lyrics appear (song start, players settling their position): jump, don't glide,
                     // so there's no scrolling down and back up while things settle.
                     let settling = Date().timeIntervalSince(appearedAt) < 1.2
-                    scroll(proxy, size: geo.size, animated: !windowState.isLiveResizing && !settling, gentle: fromGap)
+                    scroll(proxy, size: geo.size, animated: !windowState.isResizing && !settling, gentle: fromGap)
                 }
                 .onChange(of: geo.size, initial: true) { _, size in
                     lastSize = size
                     scroll(proxy, size: size, animated: false)
                     settle(proxy)
                 }
-                .onChange(of: layout.fontSize) { settle(proxy) }
+                .onChange(of: layout.fontSize) {
+                    // Window and widget have their own text size: the line being sung stays in sight from the first moment.
+                    if windowState.isResizing { scroll(proxy, size: geo.size, animated: false) }
+                    settle(proxy)
+                }
                 .onChange(of: model.following) { _, following in if following { scrolledBack = false } }
             }
         }
@@ -215,25 +220,25 @@ struct SyncedLyricsView: View {
     private func rowView(_ row: LyricsRow, index: Int, active: Int) -> some View {
         let distance = index - active
         let isActive = distance == 0
+        let resizing = windowState.isResizing
         switch row {
         case .line(let line):
             LyricLineView(line: line, isActive: isActive, wordMode: wordMode, fontSize: layout.fontSize,
                           alignment: lineAlignment(line, lyrics: lyrics, settings: settings), textShadow: layout.textShadow,
                           duetInset: lyrics.hasDuet ? layout.fontSize * 2.4 : 0)
                 .modifier(LineHover(baseOpacity: rowOpacity(distance: distance), isActive: isActive, enabled: true))
-                .blur(radius: rowBlur(distance: distance))
-                .animation(isActive ? .easeOut(duration: 0.3) : .easeInOut(duration: 1.1), value: isActive)
-                .animation(.easeInOut(duration: 0.9), value: distance)
-                .animation(.easeInOut(duration: 0.5), value: model.following)
+                .fading(resizing) { $0.blur(radius: rowBlur(distance: distance)) }
+                .animation(resizing ? nil : isActive ? .easeOut(duration: 0.3) : .easeInOut(duration: 1.1), value: isActive)
+                .animation(resizing ? nil : .easeInOut(duration: 0.9), value: distance)
+                .animation(resizing ? nil : .easeInOut(duration: 0.5), value: model.following)
                 .onTapGesture { model.seek(toLine: line.id) }
         case .gap(_, let start, let end):
             // Always laid out (dim when inactive), so nothing pops in and pushes lines around.
             GapView(start: start, end: end, isActive: isActive, fontSize: layout.fontSize, alignment: settings.alignment)
-                .opacity(rowOpacity(distance: distance))
-                .blur(radius: rowBlur(distance: distance))
-                .animation(isActive ? .easeOut(duration: 0.3) : .easeInOut(duration: 1.1), value: isActive)
-                .animation(.easeInOut(duration: 0.9), value: distance)
-                .animation(.easeInOut(duration: 0.5), value: model.following)
+                .fading(resizing) { $0.opacity(rowOpacity(distance: distance)).blur(radius: rowBlur(distance: distance)) }
+                .animation(resizing ? nil : isActive ? .easeOut(duration: 0.3) : .easeInOut(duration: 1.1), value: isActive)
+                .animation(resizing ? nil : .easeInOut(duration: 0.9), value: distance)
+                .animation(resizing ? nil : .easeInOut(duration: 0.5), value: model.following)
         }
     }
 
@@ -312,6 +317,7 @@ struct SyncedLyricsView: View {
 /// and the line after it fades in underneath. Nothing else on screen.
 struct KaraokeLyricsView: View {
     @EnvironmentObject private var model: AppModel
+    @EnvironmentObject private var windowState: WindowState
     @EnvironmentObject private var settings: Settings
     let lyrics: Lyrics
     let layout: LyricsLayout
@@ -355,7 +361,7 @@ struct KaraokeLyricsView: View {
             .padding(.top, layout.topInset)
             .padding(.bottom, layout.bottomInset)
             // The move starts just after the old line is gone, and settles with a long, soft ease-out.
-            .animation(.timingCurve(0.35, 0, 0.1, 1, duration: 0.65).delay(0.08), value: first)
+            .animation(windowState.isResizing ? nil : .timingCurve(0.35, 0, 0.1, 1, duration: 0.65).delay(0.08), value: first)
         }
     }
 
@@ -368,8 +374,8 @@ struct KaraokeLyricsView: View {
                           alignment: lineAlignment(line, lyrics: lyrics, settings: settings), textShadow: layout.textShadow,
                           duetInset: lyrics.hasDuet ? layout.fontSize * 2 : 0)
                 // The waiting line is readable but clearly next; brighter during a break so you can get ready.
-                .opacity(isActive ? 1 : (model.activeRowIsGap ? 0.7 : 0.45))
-                .animation(.easeOut(duration: 0.25), value: isActive)
+                .fading(windowState.isResizing) { $0.opacity(isActive ? 1 : (model.activeRowIsGap ? 0.7 : 0.45)) }
+                .animation(windowState.isResizing ? nil : .easeOut(duration: 0.25), value: isActive)
                 .contentShape(Rectangle())
                 .onTapGesture { model.seek(toLine: line.id) }
         case .gap(_, let start, let end):
@@ -423,7 +429,7 @@ struct LyricLineView: View {
         }
         .padding(alignment == .trailing ? .leading : .trailing, alignment == .center ? 0 : duetInset)
         .frame(maxWidth: .infinity, alignment: frameAlignment)
-        .modifier(OptionalShadow(opacity: textShadow, radius: fontSize * 0.25))
+        .modifier(TextShadow(opacity: textShadow, radius: fontSize * 0.25))
     }
 
     @ViewBuilder
@@ -486,8 +492,16 @@ struct LyricLineView: View {
     }
 }
 
+private extension View {
+    /// While the window changes its size, brightness and blur still change softly, but no place is animated with them.
+    func fading(_ resizing: Bool, @ViewBuilder _ look: (PlaceholderContentView<Self>) -> some View) -> some View {
+        transaction({ if resizing { $0.animation = .easeOut(duration: 0.3) } }, body: look)
+    }
+}
+
 /// Hovering a line brightens it (and shows a hand) so a click-to-jump is obvious.
 private struct LineHover: ViewModifier {
+    @EnvironmentObject private var windowState: WindowState
     let baseOpacity: Double
     let isActive: Bool
     let enabled: Bool
@@ -495,7 +509,7 @@ private struct LineHover: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .opacity(enabled && hovering && !isActive ? min(baseOpacity + 0.35, 0.85) : baseOpacity)
+            .fading(windowState.isResizing) { $0.opacity(enabled && hovering && !isActive ? min(baseOpacity + 0.35, 0.85) : baseOpacity) }
             .contentShape(Rectangle())
             .onHover { inside in
                 guard enabled else { return }
@@ -507,11 +521,12 @@ private struct LineHover: ViewModifier {
     }
 }
 
-private struct OptionalShadow: ViewModifier {
+private struct TextShadow: ViewModifier {
     let opacity: Double
     let radius: CGFloat
     func body(content: Content) -> some View {
-        if opacity > 0.01 { content.shadow(color: .black.opacity(opacity), radius: radius) } else { content }
+        // Always the same structure: an `if` would replace the line when the shadow comes or goes, and karaoke would fade it out and in.
+        content.shadow(color: .black.opacity(opacity), radius: opacity > 0.01 ? radius : 0)
     }
 }
 
