@@ -341,7 +341,7 @@ struct KaraokeLyricsView: View {
                     // Shrink / grow around the text itself (its edge facing the other line, its own side).
                     let lead = settings.alignment == .leading && !lyrics.hasDuet
                     let anchor: UnitPoint = onTop ? (lead ? .bottomLeading : .bottom) : (lead ? .topLeading : .top)
-                    rowView(rows[index], index: index, active: active)
+                    rowView(rows[index], index: index, active: active, room: CGSize(width: geo.size.width - layout.horizontalPadding * 2, height: place))
                         .frame(maxWidth: .infinity)
                         // Top place grows upwards from the middle, bottom place downwards: wrapping never shifts the other line.
                         .frame(height: place, alignment: onTop ? .bottom : .top)
@@ -365,12 +365,37 @@ struct KaraokeLyricsView: View {
         }
     }
 
+    /// A long line gets smaller until it fits into its place, so nothing is cut off in a small widget. The others keep their size.
+    /// Both places are equally high, so a line doesn't change its size when it moves up.
+    private func fittingSize(_ line: LyricLine, in room: CGSize) -> CGFloat {
+        #if os(macOS)
+        let width = room.width - (lyrics.hasDuet ? layout.fontSize * 2 : 0), height = room.height - 10 // clear of the progress line
+        guard width > 20, height > 10 else { return layout.fontSize }
+        func tall(_ text: String, _ size: CGFloat, _ weight: NSFont.Weight, spacing: CGFloat) -> CGFloat {
+            let style = NSMutableParagraphStyle()
+            style.lineSpacing = spacing
+            return NSAttributedString(string: text, attributes: [.font: NSFont.systemFont(ofSize: size, weight: weight), .paragraphStyle: style])
+                .boundingRect(with: CGSize(width: width * 0.98, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading]).height
+        }
+        var size = layout.fontSize
+        while size > 11 {
+            var needed = tall(line.text, size, .bold, spacing: size * 0.06)
+            if let background = line.background { needed += size * 0.16 + tall(background, size * 0.6, .semibold, spacing: 0) }
+            if needed <= height { break }
+            size *= 0.95
+        }
+        return max(size, min(layout.fontSize, 11))
+        #else
+        return layout.fontSize
+        #endif
+    }
+
     @ViewBuilder
-    private func rowView(_ row: LyricsRow, index: Int, active: Int) -> some View {
+    private func rowView(_ row: LyricsRow, index: Int, active: Int, room: CGSize) -> some View {
         let isActive = index == active
         switch row {
         case .line(let line):
-            LyricLineView(line: line, isActive: isActive, wordMode: wordMode, fontSize: layout.fontSize,
+            LyricLineView(line: line, isActive: isActive, wordMode: wordMode, fontSize: fittingSize(line, in: room),
                           alignment: lineAlignment(line, lyrics: lyrics, settings: settings), textShadow: layout.textShadow,
                           duetInset: lyrics.hasDuet ? layout.fontSize * 2 : 0)
                 // The waiting line is readable but clearly next; brighter during a break so you can get ready.
